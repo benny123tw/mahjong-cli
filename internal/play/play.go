@@ -340,6 +340,12 @@ func (m Model) handleBotTick() (tea.Model, tea.Cmd) {
 	if m.game == nil {
 		return m, nil
 	}
+	// A stale tick can arrive after the state has flipped to a human turn
+	// (e.g. tick scheduled before a claim/draw transition). Dispatching bot
+	// logic on the human's seat would auto-discard their tile.
+	if !m.isBotTurn() {
+		return m, nil
+	}
 	switch s := m.game.State().(type) {
 	case game.StateAwaitingDraw:
 		_, _ = m.game.Step(game.InputDraw{})

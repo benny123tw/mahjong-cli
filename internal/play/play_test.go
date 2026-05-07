@@ -2655,3 +2655,57 @@ func TestRenderHandWrapsMeldsWhenRowExceeds80Columns(t *testing.T) {
 		}
 	}
 }
+
+// TestBotTickDuringHumanDiscardDoesNotAutoDiscard reproduces the user-reported
+// "auto-discard while navigating" symptom. If a BotTickMsg ever arrives while
+// state is StateAwaitingDiscard{HumanSeat}, handleBotTick must not run the bot
+// discard logic on the human's hand.
+func TestBotTickDuringHumanDiscardDoesNotAutoDiscard(t *testing.T) {
+	g := game.New(7)
+	// Non-winning, non-tenpai 14-tile hand so the bot logic falls through
+	// past tsumo/riichi and into the regular discard path — matching the
+	// user-reported "auto-discard while navigating" symptom.
+	g.SetTestHand(game.SeatSouth, []tile.Tile{
+		{ID: tile.M1},
+		{ID: tile.M3},
+		{ID: tile.M5},
+		{ID: tile.M9},
+		{ID: tile.P2},
+		{ID: tile.P4},
+		{ID: tile.P7},
+		{ID: tile.S1},
+		{ID: tile.S6},
+		{ID: tile.S9},
+		{ID: tile.EastWind},
+		{ID: tile.SouthWind},
+		{ID: tile.WestWind},
+		{ID: tile.NorthWind},
+	})
+	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
+
+	m := NewWithGame(UnicodeRenderer{}, g)
+	preHandLen := len(m.Hand())
+	prePondLen := len(m.Pond(HumanSeat))
+
+	updated, _ := m.Update(BotTickMsg{})
+	mu := updated.(Model)
+
+	if got := len(mu.Pond(HumanSeat)); got != prePondLen {
+		t.Errorf(
+			"BotTickMsg during human's discard turn caused auto-discard: human pond grew %d -> %d",
+			prePondLen, got,
+		)
+	}
+	if got := len(mu.Hand()); got != preHandLen {
+		t.Errorf(
+			"BotTickMsg during human's discard turn shrunk human hand %d -> %d (auto-discard)",
+			preHandLen, got,
+		)
+	}
+	if st, ok := mu.GameState().(game.StateAwaitingDiscard); !ok || st.Player != game.SeatSouth {
+		t.Errorf(
+			"state after stale BotTickMsg = %T (player=%v), want StateAwaitingDiscard{SeatSouth}",
+			mu.GameState(), st.Player,
+		)
+	}
+}
