@@ -34,21 +34,10 @@ const botTickInterval = 250 * time.Millisecond
 // handler consults game state and dispatches one bot decision per tick.
 type BotTickMsg struct{}
 
-const (
-	targetWidth  = 80
-	targetHeight = 24
-)
-
-// Per-zone column budgets in the four-quadrant mid-row layout. Sum
-// equals targetWidth: 20 + 36 + 20 = 76 cols of content + lipgloss
-// internal padding fills the rest. Used by the opponent meld renderer
-// to decide between one-line, wrap, and truncate-with-+K-more layouts.
-const (
-	kamichaZoneWidth  = 20
-	centreZoneWidth   = 36
-	shimochaZoneWidth = 20
-	toimenZoneWidth   = targetWidth
-)
+// Layout sizing is breakpoint-derived (see layout.go: tierFor, zoneWidths,
+// pondTilesPerRow, minSize). Per-zone column budgets and pond density scale
+// with the active tier; the canonical Default tier reproduces the legacy
+// 80×24 layout byte-for-byte.
 
 // peekUnknown is the sentinel `PeekShanten()` returns before the player has
 // pressed `?` — the shanten cache is unpopulated.
@@ -855,16 +844,17 @@ func (m Model) RenderCallFooter() string {
 }
 
 func (m Model) View() tea.View {
-	tooSmall := m.width > 0 && (m.width < targetWidth || m.height < targetHeight)
-	if tooSmall {
-		notice := fmt.Sprintf(
-			"Terminal too small — need %d×%d, got %d×%d.\nResize the terminal and try again, or run with --ascii.",
-			targetWidth,
-			targetHeight,
-			m.width,
-			m.height,
-		)
-		return tea.NewView(notice)
+	ascii := m.isASCII()
+	if m.width > 0 {
+		if _, ok := tierFor(m.width, m.height, ascii); !ok {
+			minW, minH := minSize(ascii)
+			notice := fmt.Sprintf(
+				"Terminal too small — need %d×%d, got %d×%d.\nResize the terminal and try again%s.",
+				minW, minH, m.width, m.height,
+				asciiSuggestion(ascii),
+			)
+			return tea.NewView(notice)
+		}
 	}
 
 	var body string
@@ -877,10 +867,49 @@ func (m Model) View() tea.View {
 		body = m.renderLayout()
 	}
 
-	if m.width >= targetWidth && m.height >= targetHeight {
-		body = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, body)
+	if m.width > 0 {
+		if tier, ok := tierFor(m.width, m.height, ascii); ok {
+			tierMinW, tierMinH := tierMinSize(tier, ascii)
+			if m.width >= tierMinW && m.height >= tierMinH {
+				body = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, body)
+			}
+		}
 	}
 	return tea.NewView(body)
+}
+
+// asciiSuggestion returns the trailing clause appended to the "too small"
+// notice. In Unicode mode it suggests `--ascii` (which actually raises the
+// floor, but the user may not know the requirement). In `--ascii` mode there
+// is no smaller alternative, so the suggestion is omitted.
+func asciiSuggestion(ascii bool) string {
+	if ascii {
+		return ""
+	}
+	return ", or run with --ascii"
+}
+
+// isASCII reports whether the model's renderer is the ASCII boxed renderer.
+// Used by the layout-tier helpers to apply the raised --ascii floor and the
+// ascii-specific height minimums.
+func (m Model) isASCII() bool {
+	_, ok := m.renderer.(ASCIIRenderer)
+	return ok
+}
+
+// tier returns the active layout tier for the model. Falls back to
+// TierDefault when the model has not yet received a `tea.WindowSizeMsg`
+// (m.width == 0) so legacy callers (and tests that construct a Model
+// without dispatching a size message) get the canonical 80×24 layout.
+func (m Model) tier() Tier {
+	if m.width == 0 {
+		return TierDefault
+	}
+	tier, ok := tierFor(m.width, m.height, m.isASCII())
+	if !ok {
+		return TierDefault
+	}
+	return tier
 }
 
 // scoreSuffix returns " · <score>" when a Match is bound, otherwise empty.
@@ -1077,6 +1106,15 @@ func (m Model) renderStatus() string {
 		sticks = m.match.RiichiSticks()
 		humanScore = m.match.Scores()[HumanSeat]
 	}
+	if m.tier() == TierFloor {
+		// Floor format mirrors the draft mockup: compact, label-stripped,
+		// fits a 60-col terminal. The wider format below would overflow at
+		// the Floor minimum.
+		return statusStyle.Render(fmt.Sprintf(
+			"%s · H%d · R%d · W%d · D %s · S · %d",
+			handLabel, honba, sticks, wallRemaining, m.firstDoraIndicator(), humanScore,
+		))
+	}
 	return statusStyle.Render(
 		fmt.Sprintf(
 			"%s  ·  Honba %d  ·  Riichi %d  ·  Wall %d  ·  Dora: %s  ·  Seat: South  ·  Score %d",
@@ -1107,9 +1145,9 @@ func (m Model) renderToimenRow() string {
 		score = m.match.Scores()[game.SeatNorth]
 	}
 	label := labelStyle.Render(fmt.Sprintf("        Toimen — North · %d", score))
-	melds := m.renderOpponentMelds(game.SeatNorth, toimenZoneWidth)
+	melds := m.renderOpponentMelds(game.SeatNorth, m.toimenZoneWidth())
 	row := m.renderBackRow(13)
-	pond := renderPondZone(m.Pond(game.SeatNorth), m.renderer)
+	pond := renderPondZone(m.Pond(game.SeatNorth), m.renderer, pondTilesPerRow(m.tier()))
 	parts := []string{label}
 	if melds != "" {
 		parts = append(parts, melds)
@@ -1135,16 +1173,31 @@ func (m Model) renderMidRow() string {
 	shimo := m.renderShimochaColumn()
 	centre := m.renderCentreInfo()
 
-	kamiStyled := lipgloss.NewStyle().Width(kamichaZoneWidth).Render(kami)
-	centreStyled := lipgloss.NewStyle().Width(centreZoneWidth).Render(centre)
-	shimoStyled := lipgloss.NewStyle().Width(shimochaZoneWidth).Render(shimo)
+	kamiW, centreW, shimoW := zoneWidths(m.tier())
+	kamiStyled := lipgloss.NewStyle().Width(kamiW).Render(kami)
+	centreStyled := lipgloss.NewStyle().Width(centreW).Render(centre)
+	shimoStyled := lipgloss.NewStyle().Width(shimoW).Render(shimo)
 	return lipgloss.JoinHorizontal(lipgloss.Top, kamiStyled, centreStyled, shimoStyled)
+}
+
+// toimenZoneWidth is the column budget for the Toimen meld block. Toimen
+// spans horizontally across the top of the layout, so its budget is the
+// terminal width — not a fixed per-tier number. Falls back to the Default
+// tier minimum (80) before any WindowSizeMsg has been received so existing
+// callers and tests render exactly as before.
+func (m Model) toimenZoneWidth() int {
+	if m.width <= 0 {
+		w, _ := tierMinSize(TierDefault, m.isASCII())
+		return w
+	}
+	return m.width
 }
 
 func (m Model) renderKamichaColumn() string {
 	label := labelStyle.Render("Kamicha · East" + m.scoreSuffix(game.SeatEast))
-	melds := m.renderOpponentMelds(game.SeatEast, kamichaZoneWidth)
-	pond := renderPondZone(m.Pond(game.SeatEast), m.renderer)
+	kamiW, _, _ := zoneWidths(m.tier())
+	melds := m.renderOpponentMelds(game.SeatEast, kamiW)
+	pond := renderPondZone(m.Pond(game.SeatEast), m.renderer, pondTilesPerRow(m.tier()))
 	parts := []string{label}
 	if melds != "" {
 		parts = append(parts, melds)
@@ -1157,8 +1210,9 @@ func (m Model) renderKamichaColumn() string {
 
 func (m Model) renderShimochaColumn() string {
 	label := labelStyle.Render("Shimocha · West" + m.scoreSuffix(game.SeatWest))
-	melds := m.renderOpponentMelds(game.SeatWest, shimochaZoneWidth)
-	pond := renderPondZone(m.Pond(game.SeatWest), m.renderer)
+	_, _, shimoW := zoneWidths(m.tier())
+	melds := m.renderOpponentMelds(game.SeatWest, shimoW)
+	pond := renderPondZone(m.Pond(game.SeatWest), m.renderer, pondTilesPerRow(m.tier()))
 	parts := []string{label}
 	if melds != "" {
 		parts = append(parts, melds)
@@ -1194,7 +1248,7 @@ func (m Model) renderCentreInfo() string {
 
 func (m Model) renderPlayerPond() string {
 	label := labelStyle.Render("Your discards:")
-	pond := renderPondZone(m.Pond(HumanSeat), m.renderer)
+	pond := renderPondZone(m.Pond(HumanSeat), m.renderer, pondTilesPerRow(m.tier()))
 	if pond == "" {
 		return label
 	}
@@ -1226,10 +1280,13 @@ func (m Model) renderHand() string {
 		return concealed
 	}
 	// Layout: 2-tile-width gap between concealed and melds. When the combined
-	// width exceeds 80, stack melds onto a second line below the concealed row.
+	// width exceeds the active tier's width budget, stack melds onto a second
+	// line below the concealed row. Higher tiers (Expanded, Max) keep them
+	// inline because the wider budget accommodates the joined block.
 	gap := m.handGap() + m.handGap()
 	combined := lipgloss.JoinHorizontal(lipgloss.Top, concealed, gap, melds)
-	if lipgloss.Width(combined) > targetWidth {
+	tierW, _ := tierMinSize(m.tier(), m.isASCII())
+	if lipgloss.Width(combined) > tierW {
 		return lipgloss.JoinVertical(lipgloss.Top, concealed, melds)
 	}
 	return combined
@@ -1446,8 +1503,14 @@ func (m Model) renderFooter() string {
 		}
 	}
 	kanLive := humanKanLegal(m)
-	parts := make([]string, 0, len(FooterKeys))
-	for _, b := range FooterKeys {
+	keys := FooterKeys
+	sep := "  "
+	if m.tier() == TierFloor {
+		keys = floorFooterKeys
+		sep = " "
+	}
+	parts := make([]string, 0, len(keys))
+	for _, b := range keys {
 		s := fmt.Sprintf("%s %s", b.Key, b.Label)
 		live := !b.Greyed
 		if b.Key == "K" {
@@ -1460,7 +1523,7 @@ func (m Model) renderFooter() string {
 		}
 		parts = append(parts, s)
 	}
-	footer := strings.Join(parts, "  ")
+	footer := strings.Join(parts, sep)
 	if m.ackText != "" {
 		footer += "    " + cursorMarkStyle.Render("["+m.ackText+"]")
 	} else if m.ackKey != "" {

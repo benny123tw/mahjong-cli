@@ -15,6 +15,75 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/riichi/yaku"
 )
 
+// Default-tier sizing constants captured at init for tests anchored to the
+// canonical 80×24 layout. zoneWidths(TierDefault) is the source of truth;
+// these vars exist so existing tests don't need to be reworded each time the
+// table is reorganized.
+var (
+	defaultKamiZoneWidth, _, _ = zoneWidths(TierDefault)
+	defaultTierWidth, _        = tierMinSize(TierDefault, false)
+)
+
+// TestWindowSizeMsgUpdatesModelAndSelectsTier matches the example table in
+// the play-screen spec ("Window Size Captured On Model"): every dimension
+// case must capture width/height onto the Model AND yield the expected tier
+// selection from `tierFor`. The 120×24 case is load-bearing — it asserts the
+// height-clamp rule (a wide-but-short terminal renders at Default, not Max).
+func TestWindowSizeMsgUpdatesModelAndSelectsTier(t *testing.T) {
+	type want struct {
+		tier         Tier
+		wantTooSmall bool
+	}
+	cases := []struct {
+		name   string
+		width  int
+		height int
+		want   want
+	}{
+		{"default 80x24", 80, 24, want{tier: TierDefault}},
+		{"max 120x40", 120, 40, want{tier: TierMax}},
+		{"expanded 100x30", 100, 30, want{tier: TierExpanded}},
+		{"floor 60x20", 60, 20, want{tier: TierFloor}},
+		{"sub-floor width 59x20", 59, 20, want{wantTooSmall: true}},
+		{"sub-floor height 80x19", 80, 19, want{wantTooSmall: true}},
+		{"height clamps 120x24 to default", 120, 24, want{tier: TierDefault}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := game.New(7)
+			m := NewWithGame(UnicodeRenderer{}, g)
+			updated, _ := m.Update(tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+			mu := updated.(Model)
+			if mu.width != tc.width || mu.height != tc.height {
+				t.Fatalf(
+					"WindowSizeMsg{%d,%d} → model captured (%d,%d), want exact",
+					tc.width, tc.height, mu.width, mu.height,
+				)
+			}
+			tier, ok := tierFor(mu.width, mu.height, mu.isASCII())
+			if tc.want.wantTooSmall {
+				if ok {
+					t.Errorf("tierFor(%d,%d,false) = (%v, true), want too-small",
+						tc.width, tc.height, tier)
+				}
+				if got := mu.View().Content; !strings.Contains(got, "Terminal too small") {
+					t.Errorf("View at sub-floor %dx%d does not show too-small notice. View:\n%s",
+						tc.width, tc.height, got)
+				}
+				return
+			}
+			if !ok {
+				t.Fatalf("tierFor(%d,%d,false) reported too-small, want %v",
+					tc.width, tc.height, tc.want.tier)
+			}
+			if tier != tc.want.tier {
+				t.Errorf("tierFor(%d,%d,false) = %v, want %v",
+					tc.width, tc.height, tier, tc.want.tier)
+			}
+		})
+	}
+}
+
 func TestModelReflectsGameHandAndDiscards(t *testing.T) {
 	g := game.New(7)
 	m := NewWithGame(UnicodeRenderer{}, g)
@@ -2011,6 +2080,168 @@ func TestEndPanelRonChankanLabelsHeader(t *testing.T) {
 	}
 }
 
+// TestFloorTierFitsWorstCaseLayout exercises the Floor tier at its minimum
+// terminal size with a worst-case fixture — full hands on every seat, two
+// open melds on the human, max-cap ponds — and verifies that no rendered
+// line exceeds the terminal width. Run for both Unicode mode (60×20) and
+// ascii mode (64×24) so any regression in either floor surfaces here.
+func TestFloorTierFitsWorstCaseLayout(t *testing.T) {
+	cases := []struct {
+		name     string
+		ascii    bool
+		width    int
+		height   int
+		renderer Renderer
+	}{
+		{"unicode floor 60x20", false, 60, 20, UnicodeRenderer{}},
+		{"ascii floor 64x24", true, 64, 24, ASCIIRenderer{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gm := game.NewMatch(7)
+			cur := gm.CurrentGame()
+			fullHand := []tile.Tile{
+				{ID: tile.M1}, {ID: tile.M2}, {ID: tile.M3},
+				{ID: tile.P1}, {ID: tile.P2}, {ID: tile.P3},
+				{ID: tile.S1}, {ID: tile.S2}, {ID: tile.S3},
+				{ID: tile.M5}, {ID: tile.M6}, {ID: tile.M7},
+				{ID: tile.M9},
+			}
+			for _, s := range []game.Seat{
+				game.SeatEast, game.SeatSouth, game.SeatWest, game.SeatNorth,
+			} {
+				cur.SetTestHand(s, fullHand)
+			}
+			cur.SetTestMeld(game.SeatSouth, game.Meld{
+				Kind:  game.MeldPon,
+				Tiles: []tile.Tile{{ID: tile.P5}, {ID: tile.P5}, {ID: tile.P5}},
+				From:  game.SeatEast,
+			})
+			cur.SetTestMeld(game.SeatSouth, game.Meld{
+				Kind:  game.MeldPon,
+				Tiles: []tile.Tile{{ID: tile.S5}, {ID: tile.S5}, {ID: tile.S5}},
+				From:  game.SeatWest,
+			})
+
+			model := NewWithMatch(tc.renderer, gm)
+			updated, _ := model.Update(tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+			mu := updated.(Model)
+			if tier := mu.tier(); tier != TierFloor {
+				t.Fatalf("expected TierFloor at %dx%d (ascii=%v), got %v",
+					tc.width, tc.height, tc.ascii, tier)
+			}
+			view := mu.View().Content
+			if strings.Contains(view, "Terminal too small") {
+				t.Fatalf("Floor at %dx%d should render layout, not too-small notice. View:\n%s",
+					tc.width, tc.height, view)
+			}
+			for line := range strings.SplitSeq(view, "\n") {
+				if w := lipgloss.Width(line); w > tc.width {
+					t.Errorf(
+						"Floor tier rendered line wider than terminal width %d (got %d). Line: %q",
+						tc.width, w, line,
+					)
+				}
+			}
+		})
+	}
+}
+
+// TestEndPanelMaxTierFitsFourteenTileHandsWithMelds verifies that at the
+// Max tier (120×36) the end-of-hand reveal panel renders all four seats'
+// face-up hands plus an open meld per seat without any rendered line
+// exceeding the terminal width. Regression for the centered-wrapper
+// accommodation guarantee at the Max tier.
+func TestEndPanelMaxTierFitsFourteenTileHandsWithMelds(t *testing.T) {
+	m := game.NewMatch(7)
+	cur := m.CurrentGame()
+
+	// 13 concealed per seat; each seat has a single 3-tile open meld so the
+	// per-row render is `[seat-label] <13 concealed tiles> [marker]<3 meld
+	// tiles>`. Winner row carries 14 tiles so we can probe the worst-case row
+	// length too.
+	cur.SetTestHand(game.SeatEast, []tile.Tile{
+		{ID: tile.M1}, {ID: tile.M2}, {ID: tile.M3},
+		{ID: tile.P1}, {ID: tile.P2}, {ID: tile.P3},
+		{ID: tile.S1}, {ID: tile.S2}, {ID: tile.S3},
+		{ID: tile.M5}, {ID: tile.M6}, {ID: tile.M7},
+		{ID: tile.M9},
+	})
+	cur.SetTestHand(game.SeatSouth, []tile.Tile{
+		{ID: tile.M2}, {ID: tile.M3}, {ID: tile.M4},
+		{ID: tile.P5}, {ID: tile.P5}, {ID: tile.P5},
+		{ID: tile.P6}, {ID: tile.P7}, {ID: tile.P8},
+		{ID: tile.S2}, {ID: tile.S3}, {ID: tile.S4},
+		{ID: tile.M9}, {ID: tile.M9},
+	})
+	cur.SetTestHand(game.SeatWest, []tile.Tile{
+		{ID: tile.M5}, {ID: tile.M6}, {ID: tile.M7},
+		{ID: tile.P1}, {ID: tile.P2}, {ID: tile.P3},
+		{ID: tile.S4}, {ID: tile.S5}, {ID: tile.S6},
+		{ID: tile.Haku}, {ID: tile.Haku}, {ID: tile.Hatsu},
+		{ID: tile.Chun},
+	})
+	cur.SetTestHand(game.SeatNorth, []tile.Tile{
+		{ID: tile.M7}, {ID: tile.M8}, {ID: tile.M9},
+		{ID: tile.P7}, {ID: tile.P8}, {ID: tile.P9},
+		{ID: tile.S7}, {ID: tile.S8}, {ID: tile.S9},
+		{ID: tile.Hatsu}, {ID: tile.Hatsu}, {ID: tile.NorthWind},
+		{ID: tile.NorthWind},
+	})
+	for _, seat := range []game.Seat{
+		game.SeatEast, game.SeatSouth, game.SeatWest, game.SeatNorth,
+	} {
+		cur.SetTestMeld(seat, game.Meld{
+			Kind:  game.MeldPon,
+			Tiles: []tile.Tile{{ID: tile.P1}, {ID: tile.P1}, {ID: tile.P1}},
+			From:  game.SeatEast,
+		})
+	}
+
+	cur.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRon{
+		Winner: game.SeatSouth,
+		Loser:  game.SeatEast,
+		Tile:   tile.Tile{ID: tile.P5},
+		Result: &calc.Result{
+			YakuMatches: []yaku.Match{
+				{Name: "Pinfu", Han: 1},
+				{Name: "Tanyao", Han: 1},
+			},
+			Han:   2,
+			Fu:    30,
+			Award: score.Award{Han: 2, Fu: 30, Base: 480, Total: 2000},
+		},
+	}})
+
+	model := NewWithMatch(UnicodeRenderer{}, m)
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	model = updated.(Model)
+	updated, _ = model.Update(BotTickMsg{})
+	mu := updated.(Model)
+	view := mu.View().Content
+
+	const maxTierWidth = 120
+	for line := range strings.SplitSeq(view, "\n") {
+		if w := lipgloss.Width(line); w > maxTierWidth {
+			t.Errorf(
+				"Max-tier end panel rendered line wider than %d cols (got %d). Line: %q",
+				maxTierWidth, w, line,
+			)
+		}
+	}
+	// Every seat label must appear so the four-row reveal is intact.
+	for _, label := range []string{"East", "South", "West", "North"} {
+		if !strings.Contains(view, label) {
+			t.Errorf("Max-tier end panel missing seat label %q. View:\n%s", label, view)
+		}
+	}
+	// All four [E] markers should be present (one per seat's meld).
+	if c := strings.Count(view, "[E]"); c < 4 {
+		t.Errorf("Max-tier end panel: expected at least 4 [E] meld markers, got %d. View:\n%s",
+			c, view)
+	}
+}
+
 // TestOpponentZonesUnchangedWithZeroMelds asserts that when no opponent
 // has any open melds, the per-zone rendering is structurally identical
 // to the pre-change output: label, optional pond, no extra blank line
@@ -2459,9 +2690,9 @@ func TestRenderOpponentMeldsZeroMeldCase(t *testing.T) {
 	m := NewWithGame(UnicodeRenderer{}, g)
 
 	for _, seat := range []game.Seat{game.SeatEast, game.SeatNorth, game.SeatWest} {
-		if got := m.renderOpponentMelds(seat, kamichaZoneWidth); got != "" {
+		if got := m.renderOpponentMelds(seat, defaultKamiZoneWidth); got != "" {
 			t.Errorf("renderOpponentMelds(%v, %d) with no melds = %q, want empty",
-				seat, kamichaZoneWidth, got)
+				seat, defaultKamiZoneWidth, got)
 		}
 	}
 }
@@ -2479,13 +2710,13 @@ func TestRenderOpponentMeldsFitsOnOneLine(t *testing.T) {
 	})
 	m := NewWithGame(UnicodeRenderer{}, g)
 
-	out := m.renderOpponentMelds(game.SeatEast, kamichaZoneWidth)
+	out := m.renderOpponentMelds(game.SeatEast, defaultKamiZoneWidth)
 	if strings.Contains(out, "\n") {
 		t.Errorf("expected single-line output for 1 pon; got multi-line:\n%s", out)
 	}
-	if w := lipgloss.Width(out); w > kamichaZoneWidth {
+	if w := lipgloss.Width(out); w > defaultKamiZoneWidth {
 		t.Errorf("rendered width %d exceeds zone width %d. Output: %q",
-			w, kamichaZoneWidth, out)
+			w, defaultKamiZoneWidth, out)
 	}
 	r := UnicodeRenderer{}
 	p5Glyph := strings.Join(r.Tile(tile.Tile{ID: tile.P5}), "\n")
@@ -2514,15 +2745,15 @@ func TestRenderOpponentMeldsWrapsWhenTooWide(t *testing.T) {
 	})
 	m := NewWithGame(UnicodeRenderer{}, g)
 
-	out := m.renderOpponentMelds(game.SeatEast, kamichaZoneWidth)
+	out := m.renderOpponentMelds(game.SeatEast, defaultKamiZoneWidth)
 	lines := strings.Split(out, "\n")
 	if len(lines) != 2 {
 		t.Fatalf("expected 2 lines after wrap; got %d. Output:\n%s", len(lines), out)
 	}
 	for i, line := range lines {
-		if w := lipgloss.Width(line); w > kamichaZoneWidth {
+		if w := lipgloss.Width(line); w > defaultKamiZoneWidth {
 			t.Errorf("line %d width %d exceeds zone width %d. Line: %q",
-				i, w, kamichaZoneWidth, line)
+				i, w, defaultKamiZoneWidth, line)
 		}
 	}
 }
@@ -2541,7 +2772,7 @@ func TestRenderOpponentMeldsTruncatesWithKMore(t *testing.T) {
 	}
 	m := NewWithGame(UnicodeRenderer{}, g)
 
-	out := m.renderOpponentMelds(game.SeatEast, kamichaZoneWidth)
+	out := m.renderOpponentMelds(game.SeatEast, defaultKamiZoneWidth)
 	lines := strings.Split(out, "\n")
 	if len(lines) != 3 {
 		t.Fatalf("expected 3 lines (2 ankans + +K more); got %d. Output:\n%s",
@@ -2645,11 +2876,11 @@ func TestRenderHandWrapsMeldsWhenRowExceeds80Columns(t *testing.T) {
 		)
 	}
 	for line := range strings.SplitSeq(out, "\n") {
-		if w := lipgloss.Width(line); w > targetWidth {
+		if w := lipgloss.Width(line); w > defaultTierWidth {
 			t.Errorf(
-				"rendered line width %d exceeds targetWidth %d. Line: %q",
+				"rendered line width %d exceeds Default-tier width %d. Line: %q",
 				w,
-				targetWidth,
+				defaultTierWidth,
 				line,
 			)
 		}

@@ -11,9 +11,9 @@ type KeyBinding struct {
 	Greyed bool
 }
 
-// FooterKeys is the keymap rendered in the action footer, in display order.
-// Movement and Quit are live; everything else is bound but inert until the
-// game-loop change adds real handlers.
+// FooterKeys is the keymap rendered in the action footer at Default tier
+// and above, in display order. Movement and Quit are live; everything else
+// is bound but inert until the game-loop change adds real handlers.
 var FooterKeys = []KeyBinding{
 	{Key: "←/→", Label: "Move"},
 	{Key: "1-9", Label: "Jump"},
@@ -24,6 +24,19 @@ var FooterKeys = []KeyBinding{
 	{Key: "C", Label: "Chi", Greyed: true},
 	{Key: "K", Label: "Kan", Greyed: true},
 	{Key: "Spc", Label: "Pass", Greyed: true},
+	{Key: "?", Label: "Peek"},
+	{Key: "Q", Label: "Quit"},
+}
+
+// floorFooterKeys is the abbreviated keymap rendered at the Floor tier where
+// the full FooterKeys layout would overflow a 60-column terminal. Less
+// critical keys (Move/Jump arrows, Pon/Chi/Pass) are dropped — arrow keys
+// remain functional, the player just doesn't see them advertised.
+var floorFooterKeys = []KeyBinding{
+	{Key: "D", Label: "Disc", Greyed: true},
+	{Key: "R", Label: "Rii", Greyed: true},
+	{Key: "T", Label: "Tsu", Greyed: true},
+	{Key: "K", Label: "Kan", Greyed: true},
 	{Key: "?", Label: "Peek"},
 	{Key: "Q", Label: "Quit"},
 }
