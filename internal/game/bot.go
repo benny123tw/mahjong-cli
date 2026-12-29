@@ -7,10 +7,10 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 )
 
-// Bot is a single-tier opponent: discards by maximum-isolation heuristic,
-// pons yakuhai always, pons non-yakuhai 50% when shanten ≤ 2, chis 40% from
-// kamicha only, never declares riichi, never declares kan, ron/tsumo
-// whenever a yaku-bearing winning shape is reached.
+// Bot is a single-tier opponent: discards by danger, then by isolation, pons
+// yakuhai always, pons non-yakuhai 50% when shanten ≤ 2, chis 40% from kamicha
+// only, declares riichi as soon as it can, and never declares kan. It wins
+// whenever it has a yaku.
 type Bot struct {
 	Seat Seat
 	Rng  *rand.Rand
@@ -150,9 +150,6 @@ func (b *Bot) ShouldRiichi(
 	}
 	return false, 0
 }
-
-// ShouldKan is always false in v1 (kan deferred to add-kan-support).
-func (b *Bot) ShouldKan() bool { return false }
 
 // Genbutsu reports whether `candidate` is "100% safe" against an opponent
 // whose discard pond is `pond` — i.e., any tile in pond shares the same

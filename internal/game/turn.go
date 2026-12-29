@@ -235,7 +235,7 @@ func (g *Game) Melds(s Seat) []Meld {
 // know live-remaining counts; the TUI never mutates).
 func (g *Game) Wall() *Wall { return g.wall }
 
-// RoundWind returns the round-wind tile ID. East-only round in v1.
+// RoundWind returns the round-wind tile ID.
 func (g *Game) RoundWind() uint8 { return g.roundWind }
 
 // DoraIndicators returns the revealed dora indicator tiles.
@@ -257,7 +257,7 @@ func (g *Game) Step(in Input) (Event, error) {
 		return g.stepFromAwaitingClaims(s, in)
 	case StateAwaitingChankan:
 		return g.stepFromAwaitingChankan(s, in)
-	case StateRoundOver, StateGameOver:
+	case StateRoundOver:
 		return nil, ErrRoundOver
 	}
 	return nil, fmt.Errorf("game: unhandled state %T", g.state)

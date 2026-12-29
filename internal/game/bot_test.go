@@ -138,13 +138,6 @@ func TestBotShouldChiFromKamichaIsProbabilistic(t *testing.T) {
 	}
 }
 
-func TestBotShouldKanAlwaysFalseInV1(t *testing.T) {
-	b := newDeterministicBot(SeatSouth, 1)
-	if b.ShouldKan() {
-		t.Errorf("ShouldKan = true, want false (kan deferred to add-kan-support)")
-	}
-}
-
 func TestBotShouldRiichiLegalOnTenpaiHand(t *testing.T) {
 	// 14-tile hand: discarding M5 (index 13) leaves the canonical
 	// tenpai shape from tenpaiHandReady() (machi: 4s, 7s).

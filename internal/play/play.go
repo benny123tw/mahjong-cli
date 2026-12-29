@@ -5,11 +5,12 @@
 //   - render.go    — Renderer interface plus Unicode and ASCII implementations
 //   - pond.go      — per-seat discard zone rendering
 //   - keys.go      — Key bindings shown in the action footer
+//   - kan_keys.go  — the K key
+//   - endpanel.go  — the reveal panel after each hand
+//   - layout.go    — sizes for each terminal size
 //
-// The package depends on internal/game for live state, internal/riichi/calc
-// and internal/riichi/hand for engine queries. The flow is single-threaded
-// bubbletea: every key press routes through Update, which consults
-// game.Game.State() to decide what's legal.
+// The flow is single-threaded bubbletea: every key press routes through Update.
+// The engine in internal/game decides what is legal.
 package play
 
 import (

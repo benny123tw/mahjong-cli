@@ -64,10 +64,6 @@ type StateAwaitingClaims struct {
 // Outcome carries the details for scoring and event-log capture.
 type StateRoundOver struct{ Outcome Outcome }
 
-// StateGameOver — terminal state past the hanchan boundary. Single round
-// in v1, so this is reached only when the (single) round completes.
-type StateGameOver struct{}
-
 // StateAwaitingChankan — Declarer has just submitted shouminkan; the
 // engine pauses to allow other seats one ron claim on UpgradeTile before
 // the kan completes. Only InputResolveClaims (ron-only) is honored.
@@ -81,7 +77,6 @@ func (StateAwaitingDiscard) isState() {}
 func (StateAwaitingClaims) isState()  {}
 func (StateAwaitingChankan) isState() {}
 func (StateRoundOver) isState()       {}
-func (StateGameOver) isState()        {}
 
 // Outcome is the round-termination payload.
 type Outcome interface{ isOutcome() }
