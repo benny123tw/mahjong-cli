@@ -236,3 +236,18 @@ func TestDrawnTileGapInAnOpenHand(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusBarShowsEveryDoraIndicator(t *testing.T) {
+	m, g := newTable(t)
+	g.SetTestHand(game.SeatSouth, tiles(t, "1111m47m147p147s12z"))
+	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
+	m = pressKey(t, m, "k")
+	indicators := g.DoraIndicators()
+	if len(indicators) != 2 {
+		t.Fatalf("%d indicators after a kan, want 2", len(indicators))
+	}
+	want := indicators[0].String() + " " + indicators[1].String()
+	if status := m.renderStatus(); !strings.Contains(status, want) {
+		t.Errorf("status = %q, want it to show %q", status, want)
+	}
+}

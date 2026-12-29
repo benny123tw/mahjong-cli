@@ -362,17 +362,7 @@ func (m Model) dispatchBotDiscard(seat game.Seat) {
 		return
 	}
 
-	danger := m.assembleDangerMap(seat, hd)
-	// Fold mode: when at least one opponent has declared riichi (danger map
-	// non-empty) AND the bot's hand is shanten >= 2, switch from the push-mode
-	// blend to fold-mode so the bot picks the safest tile regardless of
-	// isolation.
-	var idx int
-	if len(danger) > 0 && hand.Shanten(m.game.SeatHand(seat)) >= 2 {
-		idx = max(bot.FoldDiscard(hd, danger), 0)
-	} else {
-		idx = max(bot.DangerAwarePickDiscard(hd, danger), 0)
-	}
+	idx := bot.DangerAwarePickDiscard(hd, m.assembleDangerMap(seat, hd))
 	_, _ = m.game.Step(game.InputDiscard{Index: idx})
 }
 
@@ -905,7 +895,7 @@ func (m Model) renderStatus() string {
 		// the Floor minimum.
 		return statusStyle.Render(fmt.Sprintf(
 			"%s · H%d · R%d · W%d · D %s · S · %d",
-			handLabel, honba, sticks, wallRemaining, m.firstDoraIndicator(), humanScore,
+			handLabel, honba, sticks, wallRemaining, m.doraIndicators(), humanScore,
 		))
 	}
 	return statusStyle.Render(
@@ -915,21 +905,22 @@ func (m Model) renderStatus() string {
 			honba,
 			sticks,
 			wallRemaining,
-			m.firstDoraIndicator(),
+			m.doraIndicators(),
 			humanScore,
 		),
 	)
 }
 
-func (m Model) firstDoraIndicator() string {
+// doraIndicators lists every revealed indicator, since each kan adds one.
+func (m Model) doraIndicators() string {
 	if m.game == nil {
 		return "5p"
 	}
-	d := m.game.DoraIndicators()
-	if len(d) == 0 {
-		return "?"
+	var names []string
+	for _, t := range m.game.DoraIndicators() {
+		names = append(names, t.String())
 	}
-	return d[0].String()
+	return strings.Join(names, " ")
 }
 
 func (m Model) renderToimenRow() string {
@@ -1034,7 +1025,7 @@ func (m Model) renderCentreInfo() string {
 		handLabel,
 		honba,
 		wall,
-		m.firstDoraIndicator(),
+		m.doraIndicators(),
 		humanScore,
 	))
 }

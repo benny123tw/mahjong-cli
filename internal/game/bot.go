@@ -21,21 +21,7 @@ type Bot struct {
 // lose isolation when other tiles within ±2 ranks of the same suit appear,
 // with closer ranks penalized more heavily. Tiebreak: lowest tile ID.
 func (b *Bot) PickDiscard(hand []tile.Tile) int {
-	if len(hand) == 0 {
-		return -1
-	}
-	best := 0
-	bestScore := isolationScore(0, hand[0], hand)
-	for i := 1; i < len(hand); i++ {
-		s := isolationScore(i, hand[i], hand)
-		switch {
-		case s > bestScore:
-			best, bestScore = i, s
-		case s == bestScore && hand[i].ID < hand[best].ID:
-			best = i
-		}
-	}
-	return best
+	return b.DangerAwarePickDiscard(hand, nil)
 }
 
 const honorIsolationFloor = 1000
@@ -77,79 +63,29 @@ func isolationScore(selfIdx int, t tile.Tile, hand []tile.Tile) int {
 }
 
 // dangerPenaltyK is the additive penalty per danger level applied by
-// DangerAwarePickDiscard. Chosen to dominate the maximum isolation gap
-// (~915 between honor floor 1000 and a heavily-connected numeric ~85),
-// so any safe tile beats any unsafe tile regardless of isolation.
+// DangerAwarePickDiscard. It exceeds the largest isolation gap (~915 between
+// the honor floor 1000 and a heavily-connected numeric ~85), so any safer tile
+// beats any more dangerous one. Isolation only breaks ties.
 const dangerPenaltyK = 2000
 
-// dangerPenaltyKFold is the fold-mode K value: when the bot has no realistic
-// chance to finish the hand (shanten >= 2 facing a riichi), danger MUST always
-// dominate isolation. 1_000_000 dwarfs the ~1000-range isolation score so the
-// bot picks the safest tile regardless of how connected it is.
-const dangerPenaltyKFold = 1_000_000
-
 // DangerAwarePickDiscard returns the index of the tile to discard when at
-// least one opponent has declared riichi. The score is `isolationScore -
-// dangerPenaltyK * danger[id]`; missing keys are treated as the unsafe
-// default (danger=2). Tiebreak: lowest tile ID, matching PickDiscard.
-//
-// When `danger` is nil or empty, the bot has no riichi danger info and
-// falls back to the existing `PickDiscard` (pure isolation). The choice
-// is deterministic and consumes no PRNG, preserving golden-game replays.
+// least one opponent has declared riichi. Tiles missing from `danger` count as
+// unsafe (level 2). Tiebreak: isolation, then lowest tile ID. Without danger
+// levels, only isolation counts. The choice is deterministic and consumes no
+// PRNG, preserving golden-game replays.
 func (b *Bot) DangerAwarePickDiscard(hand []tile.Tile, danger map[uint8]int) int {
-	if len(hand) == 0 {
-		return -1
-	}
-	if len(danger) == 0 {
-		return b.PickDiscard(hand)
-	}
-	dangerOf := func(id uint8) int {
-		if v, ok := danger[id]; ok {
-			return v
+	best, bestScore := -1, 0
+	for i, t := range hand {
+		s := isolationScore(i, t, hand)
+		if len(danger) > 0 {
+			level, known := danger[t.ID]
+			if !known {
+				level = 2
+			}
+			s -= dangerPenaltyK * level
 		}
-		return 2
-	}
-	best := 0
-	bestScore := isolationScore(0, hand[0], hand) - dangerPenaltyK*dangerOf(hand[0].ID)
-	for i := 1; i < len(hand); i++ {
-		s := isolationScore(i, hand[i], hand) - dangerPenaltyK*dangerOf(hand[i].ID)
-		switch {
-		case s > bestScore:
+		if best < 0 || s > bestScore || (s == bestScore && t.ID < hand[best].ID) {
 			best, bestScore = i, s
-		case s == bestScore && hand[i].ID < hand[best].ID:
-			best = i
-		}
-	}
-	return best
-}
-
-// FoldDiscard picks the safest discard when the bot is folding — at shanten
-// >= 2 with at least one opponent in riichi. Same shape as
-// DangerAwarePickDiscard but uses dangerPenaltyKFold so danger ALWAYS
-// dominates isolation. Empty danger map → fall back to PickDiscard.
-// Deterministic; consumes no PRNG.
-func (b *Bot) FoldDiscard(hand []tile.Tile, danger map[uint8]int) int {
-	if len(hand) == 0 {
-		return -1
-	}
-	if len(danger) == 0 {
-		return b.PickDiscard(hand)
-	}
-	dangerOf := func(id uint8) int {
-		if v, ok := danger[id]; ok {
-			return v
-		}
-		return 2
-	}
-	best := 0
-	bestScore := isolationScore(0, hand[0], hand) - dangerPenaltyKFold*dangerOf(hand[0].ID)
-	for i := 1; i < len(hand); i++ {
-		s := isolationScore(i, hand[i], hand) - dangerPenaltyKFold*dangerOf(hand[i].ID)
-		switch {
-		case s > bestScore:
-			best, bestScore = i, s
-		case s == bestScore && hand[i].ID < hand[best].ID:
-			best = i
 		}
 	}
 	return best

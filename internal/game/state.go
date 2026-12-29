@@ -83,8 +83,7 @@ func (StateAwaitingChankan) isState() {}
 func (StateRoundOver) isState()       {}
 func (StateGameOver) isState()        {}
 
-// Outcome is the round-termination payload. Refined further in task 5.2 to
-// include scored hand details and ryuukyoku tenpai bookkeeping.
+// Outcome is the round-termination payload.
 type Outcome interface{ isOutcome() }
 
 // OutcomeRyuukyoku — wall exhausted with no winner. TenpaiPlayers is the
@@ -94,8 +93,7 @@ type OutcomeRyuukyoku struct {
 }
 
 // OutcomeRon — Winner won by ron on Loser's discarded Tile. Hand and Result
-// hold the winning hand and its scored analysis (when scoring is wired —
-// task 8.x for the TUI path; the v1 ron transition records bare seat info).
+// hold the winning hand and its scored analysis.
 type OutcomeRon struct {
 	Winner Seat
 	Loser  Seat
@@ -194,12 +192,11 @@ type Claim struct {
 	ChiTiles [2]uint8
 }
 
-// Event is what Step returns: a description of what just happened, useful
-// for the TUI and golden-game tests. Refined in task 5.2.
+// Event is what Step returns. State and EventLog describe what happened, so
+// the only event is EventNop.
 type Event interface{ isEvent() }
 
-// EventNop — placeholder event so Step can return without commitments while
-// the event log is fleshed out in task 5.2. Removed before ship.
+// EventNop reports that Step accepted the input.
 type EventNop struct{}
 
 func (EventNop) isEvent() {}
