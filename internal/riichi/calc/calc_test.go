@@ -114,3 +114,28 @@ func TestAnalyze_KokushiYakuman(t *testing.T) {
 		t.Errorf("total = %d, want 32000", r.Award.Total)
 	}
 }
+
+func TestAnalyze_FourthKanTileCountsAsDora(t *testing.T) {
+	tiles, err := tile.Parse("2m3m4m4s5s6s6p7p8p2p2p5s5s5s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := hand.Hand{
+		Concealed:   tiles,
+		Winning:     tile.Tile{ID: tile.S4},
+		Open:        true,
+		CalledMelds: []hand.CalledMeld{{Kind: hand.CalledMinkan, BaseID: tile.S5}},
+	}
+	r := Analyze(h, Context{
+		SeatWind:  tile.SouthWind,
+		RoundWind: tile.EastWind,
+		Dora:      []tile.Tile{{ID: tile.S4}},
+	})
+	if r == nil {
+		t.Fatal("open tanyao must win")
+	}
+	// One 5s in 4s5s6s and four in the kan.
+	if r.DoraHan != 5 {
+		t.Errorf("DoraHan = %d, want 5", r.DoraHan)
+	}
+}

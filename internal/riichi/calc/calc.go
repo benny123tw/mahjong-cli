@@ -5,6 +5,8 @@
 package calc
 
 import (
+	"slices"
+
 	"github.com/benny123tw/mahjong-cli/internal/riichi/hand"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/score"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
@@ -120,29 +122,26 @@ func sumHan(matches []yaku.Match) (int, bool) {
 }
 
 func countDoraHan(h hand.Hand, ctx Context) int {
+	indicators := ctx.Dora
+	if ctx.Riichi {
+		indicators = slices.Concat(ctx.Dora, ctx.Uradora)
+	}
+
+	counts := h.Counts()
+	for _, c := range h.CalledMelds {
+		if c.IsKan() {
+			counts[c.BaseID]++ // Concealed leaves out the 4th tile.
+		}
+	}
+
 	dora := 0
 	for _, t := range h.Concealed {
 		if t.Red {
 			dora++
 		}
 	}
-	for _, ind := range ctx.Dora {
-		target := nextDoraTile(ind.ID)
-		for _, t := range h.Concealed {
-			if t.ID == target {
-				dora++
-			}
-		}
-	}
-	if ctx.Riichi {
-		for _, ind := range ctx.Uradora {
-			target := nextDoraTile(ind.ID)
-			for _, t := range h.Concealed {
-				if t.ID == target {
-					dora++
-				}
-			}
-		}
+	for _, ind := range indicators {
+		dora += counts[nextDoraTile(ind.ID)]
 	}
 	return dora
 }

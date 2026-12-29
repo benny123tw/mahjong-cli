@@ -17,7 +17,9 @@ type Context struct {
 
 // Fu returns fu for a winning decomposition. Chiitoitsu is flat 25.
 // Kokushi (yakuman) returns 0 since fu is unused at yakuman tier.
-// Pinfu-tsumo is flat 20. All other standard hands round up to the nearest 10.
+// Pinfu is flat 20 by tsumo and flat 30 by ron, whatever other waits the
+// winning tile could be read as. All other standard hands round up to the
+// nearest 10.
 func Fu(d hand.Decomposition, h hand.Hand, ctx Context) int {
 	if d.Form == hand.FormChiitoitsu {
 		return 25
@@ -25,34 +27,24 @@ func Fu(d hand.Decomposition, h hand.Hand, ctx Context) int {
 	if d.Form == hand.FormKokushi {
 		return 0
 	}
-	if ctx.IsPinfu && h.IsTsumo {
-		return 20
+	if ctx.IsPinfu {
+		if h.IsTsumo {
+			return 20
+		}
+		return 30
 	}
 
 	fu := 20
-	if !h.IsTsumo && !h.Open {
+	switch {
+	case h.IsTsumo:
+		fu += 2
+	case !h.Open:
 		fu += 10
 	}
-	if h.IsTsumo && !ctx.IsPinfu {
-		fu += 2
-	}
-
-	concealed := !h.Open
 
 	for _, m := range d.Sets() {
-		if m.Kind != hand.MeldTriplet {
-			continue
-		}
-		isYaochu := (tile.Tile{ID: m.Base}).IsTerminalOrHonor()
-		switch {
-		case concealed && isYaochu:
-			fu += 8
-		case concealed && !isYaochu:
-			fu += 4
-		case !concealed && isYaochu:
-			fu += 4
-		case !concealed && !isYaochu:
-			fu += 2
+		if m.Kind == hand.MeldTriplet {
+			fu += tripletFu(m, d, h)
 		}
 	}
 
@@ -72,6 +64,22 @@ func Fu(d hand.Decomposition, h hand.Hand, ctx Context) int {
 	return fu
 }
 
+// tripletFu is 2 for an open triplet of simples. Terminals and honors double
+// it, concealment doubles it, and a kan quadruples it.
+func tripletFu(m hand.Meld, d hand.Decomposition, h hand.Hand) int {
+	fu := 2
+	if hand.IsYaochuhai(m.Base) {
+		fu *= 2
+	}
+	if d.TripletConcealed(m, h) {
+		fu *= 2
+	}
+	if m.Declared && h.IsKan(m.Base) {
+		fu *= 4
+	}
+	return fu
+}
+
 func waitShapeFu(d hand.Decomposition, winning tile.Tile) int {
 	bestFu := -1
 	consider := func(v int) {
@@ -81,7 +89,7 @@ func waitShapeFu(d hand.Decomposition, winning tile.Tile) int {
 	}
 
 	for _, m := range d.Sets() {
-		if m.Kind != hand.MeldSequence {
+		if m.Kind != hand.MeldSequence || m.Declared {
 			continue
 		}
 		if !m.Contains(winning.ID) {

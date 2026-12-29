@@ -943,3 +943,41 @@ func TestDetectChuurenPoutouRejectsOpenHand(t *testing.T) {
 		t.Errorf("Chuuren poutou must NOT match when hand has called melds: %+v", matches)
 	}
 }
+
+func TestYaku_ChantaNeedsASequence(t *testing.T) {
+	cases := []struct{ name, hand, winning string }{
+		{"toitoi", "1m1m1m9m9m9m1p1p1p2z2z2z3z3z", "3z"},
+		{"chiitoitsu", "1m1m9m9m1p1p9p9p1s1s2z2z3z3z", "3z"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := mustHand(t, c.hand, c.winning)
+			// A shanpon ron on an open pon keeps the yakuman out of the way.
+			if c.name == "toitoi" {
+				h.Open = true
+				h.CalledMelds = []hand.CalledMeld{{Kind: hand.CalledPon, BaseID: tile.M1}}
+			}
+			matches := flattenMatches(evaluateAll(h, southEastCtx()))
+			if !haveYaku(matches, "Honroutou") {
+				t.Errorf("Honroutou missing: %+v", matches)
+			}
+			if haveYaku(matches, "Chanta") {
+				t.Errorf("Chanta must not match without a sequence: %+v", matches)
+			}
+		})
+	}
+}
+
+func TestYaku_SanankouWithOtherMeldOpen(t *testing.T) {
+	h := mustHand(t, "1m1m1m4p4p4p7s7s7s5p5p2m3m4m", "5p")
+	h.Open = true
+	h.CalledMelds = []hand.CalledMeld{{Kind: hand.CalledChi, BaseID: tile.M2}}
+	if matches := flattenMatches(evaluateAll(h, southEastCtx())); !haveYaku(matches, "Sanankou") {
+		t.Errorf("three concealed triplets next to an open chi: %+v", matches)
+	}
+
+	h.CalledMelds[0] = hand.CalledMeld{Kind: hand.CalledPon, BaseID: tile.M1}
+	if matches := flattenMatches(evaluateAll(h, southEastCtx())); haveYaku(matches, "Sanankou") {
+		t.Errorf("one of the three triplets is a pon: %+v", matches)
+	}
+}
