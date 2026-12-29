@@ -220,7 +220,7 @@ func TestFooterLightsUpTheKeysThatWork(t *testing.T) {
 					t.Errorf("%q: live = %v, want %v", label, live, want)
 				}
 			}
-			for _, key := range strings.Fields(tc.live + " " + tc.dead) {
+			for key := range strings.FieldsSeq(tc.live + " " + tc.dead) {
 				m := position()
 				before := fingerprint(m)
 				m = pressKey(t, m, strings.ToLower(key))
@@ -334,7 +334,10 @@ func TestPeekShowsTheWaitAfterTheSelectedDiscard(t *testing.T) {
 		t.Errorf("footer = %q, want the wait after discarding the drawn 9m", footer)
 	}
 	m = pressKey(t, m, "1")
-	if footer := m.renderFooter(); !strings.Contains(footer, "Wait: (not tenpai)  Shanten: 1  (after 1m)") {
+	if footer := m.renderFooter(); !strings.Contains(
+		footer,
+		"Wait: (not tenpai)  Shanten: 1  (after 1m)",
+	) {
 		t.Errorf("footer = %q, want no wait after discarding 1m", footer)
 	}
 	if footer := pressKey(t, m, "?").renderFooter(); strings.Contains(footer, "Wait:") {
@@ -377,7 +380,11 @@ func TestMessageIsGoneWhenTheHumanHasToAct(t *testing.T) {
 		m = updated.(Model)
 	}
 	if m.isBotTurn() || m.ackText != "" {
-		t.Errorf("state %#v shows %q, want the human's turn without a message", g.State(), m.ackText)
+		t.Errorf(
+			"state %#v shows %q, want the human's turn without a message",
+			g.State(),
+			m.ackText,
+		)
 	}
 }
 

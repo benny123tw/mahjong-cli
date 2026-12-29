@@ -73,7 +73,21 @@ func TestMatchesFinishAndConserveTilesAndPoints(t *testing.T) {
 		for seed := int64(1); seed <= 25; seed++ {
 			t.Run(fmt.Sprintf("%s/seed=%d", name, seed), func(t *testing.T) {
 				t.Parallel()
+				scores := game.NewMatch(seed).Scores()
 				playMatch(t, seed, keys, func(m Model) {
+					if tr := m.pendingTransition; tr != nil {
+						for s := range scores {
+							scores[s] += tr.Deltas[s]
+						}
+						if scores != tr.NewTotals {
+							t.Fatalf(
+								"deltas %v lead to %v, want %v",
+								tr.Deltas,
+								scores,
+								tr.NewTotals,
+							)
+						}
+					}
 					checkPoints(t, m)
 					checkTiles(t, m.game)
 				})

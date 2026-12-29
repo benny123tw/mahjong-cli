@@ -499,6 +499,31 @@ func TestMeldsKeepTheActualTiles(t *testing.T) {
 }
 
 func TestFirstTurnYakuAreJudgedPerSeat(t *testing.T) {
+	t.Run("tenhou", func(t *testing.T) {
+		g := newRound(t)
+		g.testSetHand(SeatEast, parseTiles(t, "1m2m3m4p5p6p7s8s5z5z5z2p2p"))
+		g.wall.tiles[g.wall.drawIndex] = tile.Tile{ID: tile.S9}
+		mustStep(t, g, InputDraw{})
+		mustStep(t, g, InputDeclareTsumo{})
+		if o := outcomeOf(t, g); !hasYaku(o, "Tenhou") || hasYaku(o, "Chiihou") {
+			t.Errorf("outcome = %+v, want Tenhou only", o)
+		}
+	})
+	t.Run("second turn", func(t *testing.T) {
+		g := newRound(t)
+		for range numSeats {
+			mustStep(t, g, InputDraw{})
+			mustStep(t, g, InputDiscard{Index: 13})
+			mustStep(t, g, InputResolveClaims{})
+		}
+		g.testSetHand(SeatEast, parseTiles(t, "1m2m3m4p5p6p7s8s5z5z5z2p2p"))
+		g.wall.tiles[g.wall.drawIndex] = tile.Tile{ID: tile.S9}
+		mustStep(t, g, InputDraw{})
+		mustStep(t, g, InputDeclareTsumo{})
+		if o := outcomeOf(t, g); hasYaku(o, "Tenhou") {
+			t.Errorf("outcome = %+v, want no Tenhou after the first turn", o)
+		}
+	})
 	round := func(t *testing.T) *Game {
 		g := newRound(t)
 		mustStep(t, g, InputDraw{})
