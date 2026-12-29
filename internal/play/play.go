@@ -16,6 +16,7 @@ package play
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,10 +41,6 @@ type BotTickMsg struct{}
 // with the active tier; the canonical Default tier reproduces the legacy
 // 80×24 layout byte-for-byte.
 
-// peekUnknown is the sentinel `PeekShanten()` returns before the player has
-// pressed `?` — the shanten cache is unpopulated.
-const peekUnknown = -99
-
 // HumanSeat is the seat the human player occupies. Hard-coded to South for
 // v1; future changes can let users pick.
 const HumanSeat = game.SeatSouth
@@ -62,14 +59,8 @@ type Model struct {
 	height   int
 	renderer Renderer
 
-	// peek cache for `?` key. Zero values mean "not yet asked".
-	peekShanten int
-	peekMachi   []uint8
-
-	// peekVisible is the TUI-only visibility flag toggled by the `?` key.
-	// When true, the action footer renders an extra "Wait: ..." line below
-	// the keys row. Auto-cleared at every peek-cache reset site so it
-	// hides on state change without requiring a second `?` press.
+	// peekVisible adds the wait line to the footer. The ? key toggles it, and
+	// the end of the human's turn hides it.
 	peekVisible bool
 
 	// pendingTransition holds the just-applied AdvanceFromOutcome result
@@ -87,9 +78,8 @@ type Model struct {
 // callers SHOULD use NewWithGame.
 func New(renderer Renderer) Model {
 	return Model{
-		hand:        fixtureHand(),
-		renderer:    renderer,
-		peekShanten: peekUnknown,
+		hand:     fixtureHand(),
+		renderer: renderer,
 	}
 }
 
@@ -97,9 +87,8 @@ func New(renderer Renderer) Model {
 // hand and pond queries flow through the *game.Game pointer.
 func NewWithGame(renderer Renderer, g *game.Game) Model {
 	return Model{
-		game:        g,
-		renderer:    renderer,
-		peekShanten: peekUnknown,
+		game:     g,
+		renderer: renderer,
 	}
 }
 
@@ -108,10 +97,9 @@ func NewWithGame(renderer Renderer, g *game.Game) Model {
 // end-of-hand transition. This is the canonical entry point for `mahjong play`.
 func NewWithMatch(renderer Renderer, m *game.Match) Model {
 	return Model{
-		match:       m,
-		game:        m.CurrentGame(),
-		renderer:    renderer,
-		peekShanten: peekUnknown,
+		match:    m,
+		game:     m.CurrentGame(),
+		renderer: renderer,
 	}.maybeAdvanceMatch()
 }
 
@@ -142,14 +130,6 @@ func (m Model) GameState() game.State {
 	}
 	return m.game.State()
 }
-
-// PeekShanten returns the cached shanten value for the human's hand. Returns
-// peekUnknown until the player has pressed `?`.
-func (m Model) PeekShanten() int { return m.peekShanten }
-
-// PeekMachi returns the cached machi tile IDs (waits) for the human's hand.
-// Empty until the player has pressed `?`.
-func (m Model) PeekMachi() []uint8 { return m.peekMachi }
 
 // AckText returns the transient footer feedback string (e.g., "no yaku —
 // cannot win"). The next key press clears it.
@@ -197,7 +177,8 @@ func (m Model) handleKeyPress(key string) (tea.Model, tea.Cmd) {
 		}
 		m.game = m.match.CurrentGame()
 		m.ackText = ""
-		m = m.resetPeek().settle()
+		m.peekVisible = false
+		m = m.settle()
 		return m, m.maybeBotTickCmd()
 	}
 	if key == "q" {
@@ -277,13 +258,6 @@ func (m Model) focusDrawnTile() Model {
 	return m
 }
 
-func (m Model) resetPeek() Model {
-	m.peekShanten = peekUnknown
-	m.peekMachi = nil
-	m.peekVisible = false
-	return m
-}
-
 // maybeBotTickCmd returns a tea.Tick command when the current game state is
 // on a bot seat (anything except South in v1). Returns nil otherwise.
 func (m Model) maybeBotTickCmd() tea.Cmd {
@@ -334,6 +308,9 @@ func (m Model) handleBotTick() (tea.Model, tea.Cmd) {
 		_ = m.submitClaims(game.Claim{Kind: game.ClaimPass})
 	}
 	m = m.settle()
+	if !m.isBotTurn() {
+		m.ackText = ""
+	}
 	return m, m.maybeBotTickCmd()
 }
 
@@ -451,7 +428,7 @@ func (m Model) claim(c game.Claim) Model {
 	if err := m.submitClaims(c); err != nil {
 		m.ackText = err.Error()
 	}
-	m = m.resetPeek()
+	m.peekVisible = false
 	return m
 }
 
@@ -477,7 +454,8 @@ func (m Model) handleKey(key string) Model {
 	}
 	switch key {
 	case "?":
-		return m.handlePeek()
+		m.peekVisible = !m.peekVisible
+		return m
 	case "t":
 		return m.handleTsumo()
 	case "d", "enter":
@@ -504,21 +482,6 @@ func (m Model) isHumanDiscard() bool {
 	}
 	st, ok := m.game.State().(game.StateAwaitingDiscard)
 	return ok && st.Player == HumanSeat
-}
-
-func (m Model) handlePeek() Model {
-	h := m.game.SeatHand(HumanSeat)
-	if len(h.Concealed) == 13 {
-		m.peekShanten = hand.Shanten(h)
-		m.peekMachi = hand.Machi(h)
-	} else if hand.IsWinning(h) {
-		// 14-tile hand — drop-each-tile isn't useful here, so just report
-		// shanten of the 14-tile winning check. -1 = winning.
-		m.peekShanten = -1
-		m.peekMachi = nil
-	}
-	m.peekVisible = !m.peekVisible
-	return m
 }
 
 func (m Model) handleTsumo() Model {
@@ -548,7 +511,8 @@ func (m Model) handleDiscard(riichi bool) Model {
 		m.ackText = err.Error()
 		return m
 	}
-	return m.resetPeek()
+	m.peekVisible = false
+	return m
 }
 
 func (m Model) handlePass() Model {
@@ -623,6 +587,7 @@ func (m Model) RenderCallFooter() string {
 		render("[K]an", legal.Kan),
 		render(ronLabel, legal.Ron),
 		liveKeyStyle.Render("[Space] Pass"),
+		liveKeyStyle.Render("[?] Peek"),
 	}
 	return strings.Join(parts, "  ")
 }
@@ -1286,10 +1251,9 @@ func (m Model) handGap() string {
 }
 
 func (m Model) renderFooter() string {
-	if m.game != nil {
-		if cf := m.RenderCallFooter(); cf != "" {
-			return cf
-		}
+	long, short := m.renderKeys(footerKeys, "  "), m.renderKeys(shortFooterKeys, " ")
+	if calls := m.RenderCallFooter(); calls != "" {
+		long, short = calls, calls
 	}
 	var notes []string
 	if m.ackText != "" {
@@ -1298,7 +1262,6 @@ func (m Model) renderFooter() string {
 	if badge := m.renderFuritenBadge(); badge != "" {
 		notes = append(notes, badge)
 	}
-	long, short := m.renderKeys(footerKeys, "  "), m.renderKeys(shortFooterKeys, " ")
 	footer := m.widestFit(long, short)
 	if len(notes) > 0 {
 		note := strings.Join(notes, "    ")
@@ -1352,16 +1315,22 @@ func (m Model) renderFuritenBadge() string {
 	return furitenBadgeStyle.Render("[FURITEN]")
 }
 
-// renderPeekLine returns the "Wait: ..." line shown beneath the action keys
-// when peekVisible is true. Tenpai hands list each machi tile ID via
-// `tile.Tile.String()`; non-tenpai hands render "(not tenpai)".
+// renderPeekLine shows the waits of the human's hand. On the human's turn, it
+// shows the waits that remain after discarding the selected tile.
 func (m Model) renderPeekLine() string {
-	if m.peekShanten == 0 && len(m.peekMachi) > 0 {
-		ids := make([]string, 0, len(m.peekMachi))
-		for _, id := range m.peekMachi {
-			ids = append(ids, (tile.Tile{ID: id}).String())
-		}
-		return "Wait: " + strings.Join(ids, " ")
+	h := m.game.SeatHand(HumanSeat)
+	after := ""
+	if len(h.Concealed) == 14 {
+		after = fmt.Sprintf("  (after %s)", h.Concealed[m.cursor])
+		h.Concealed = slices.Delete(h.Concealed, m.cursor, m.cursor+1)
 	}
-	return "Wait: (not tenpai)"
+	waits := hand.Machi(h)
+	if len(waits) == 0 {
+		return fmt.Sprintf("Wait: (not tenpai)  Shanten: %d%s", hand.Shanten(h), after)
+	}
+	names := make([]string, len(waits))
+	for i, id := range waits {
+		names[i] = tile.Tile{ID: id}.String()
+	}
+	return "Wait: " + strings.Join(names, " ") + after
 }

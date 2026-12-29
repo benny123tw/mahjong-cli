@@ -30,7 +30,8 @@ func (m Model) handleKan() Model {
 	if _, ok := kans[0].(game.InputDeclareShouminkan); ok {
 		m.ackText = "shouminkan declared"
 	}
-	return m.resetPeek().focusDrawnTile()
+	m.peekVisible = false
+	return m.focusDrawnTile()
 }
 
 // humanKanLegal reports whether the human can declare an ankan or shouminkan.

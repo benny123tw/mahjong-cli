@@ -1,8 +1,9 @@
 package play
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -67,7 +68,7 @@ func (m Model) renderWinPanel(
 ) string {
 	header := m.formatWinHeader(winner, loser, winTile, result)
 	rows := []string{statusStyle.Render(header), ""}
-	rows = append(rows, m.renderRevealRows(winner, winTile)...)
+	rows = append(rows, m.renderRevealRows(winner, loser, winTile, isChankanResult(result))...)
 	rows = append(rows, "")
 	rows = append(rows, labelStyle.Render(formatYakuList(result)))
 	rows = append(rows, labelStyle.Render(formatTotals(result)))
@@ -85,7 +86,7 @@ func (m Model) renderRyuukyokuPanel(o game.OutcomeRyuukyoku) string {
 	tenpai := tenpaiSet(o.TenpaiPlayers)
 	rows := []string{statusStyle.Render("RYUUKYOKU"), ""}
 	for s := range game.Seat(4) {
-		row := m.renderSeatRow(s, false, tile.Tile{})
+		row := m.renderSeatRow(s, m.game.Hand(s), nil)
 		tag := "noten"
 		if tenpai[s] {
 			tag = "tenpai"
@@ -145,61 +146,62 @@ func isChankanResult(result *calc.Result) bool {
 	return false
 }
 
-// renderRevealRows builds the four seat-rows of the win panel. The winner
-// row is prefixed with `winnerRowPrefix` and bold-styled; the winner's
-// winning tile is also bold-styled within the concealed-hand block.
-func (m Model) renderRevealRows(winner game.Seat, winTile tile.Tile) []string {
+// renderRevealRows builds the four seat-rows of the win panel. After a ron, the
+// winning tile is not in the winner's hand yet. After a chankan, it is still in
+// the hand of the seat that declared the kan.
+func (m Model) renderRevealRows(
+	winner game.Seat,
+	loser *game.Seat,
+	winTile tile.Tile,
+	chankan bool,
+) []string {
 	rows := make([]string, 0, 4)
 	for s := range game.Seat(4) {
-		isWinner := s == winner
-		var wt tile.Tile
-		if isWinner {
-			wt = winTile
+		tiles := slices.Clone(m.game.Hand(s))
+		if s == winner {
+			if loser != nil {
+				tiles = append(tiles, winTile)
+			}
+			rows = append(rows, m.renderSeatRow(s, tiles, &winTile))
+			continue
 		}
-		rows = append(rows, m.renderSeatRow(s, isWinner, wt))
+		if chankan && s == *loser {
+			if i := slices.Index(tiles, winTile); i >= 0 {
+				tiles = slices.Delete(tiles, i, i+1)
+			}
+		}
+		rows = append(rows, m.renderSeatRow(s, tiles, nil))
 	}
 	return rows
 }
 
-// renderSeatRow renders a single seat's row for the reveal panel: prefix
-// + label + face-up concealed hand (sorted) + open melds. When isWinner
-// is true the prefix and label are bold and the first occurrence of
-// `winTile` within the concealed hand is highlighted via focusedTileStyle.
-func (m Model) renderSeatRow(s game.Seat, isWinner bool, winTile tile.Tile) string {
-	prefix := nonWinnerRowPrefix
-	label := seatLabel(s)
-	if isWinner {
-		prefix = winnerRowPrefix
-		label = lipgloss.NewStyle().Bold(true).Render(label)
-		prefix = lipgloss.NewStyle().Bold(true).Render(prefix)
+// renderSeatRow renders one row of the reveal panel: label, face-up hand, and
+// open melds. winTile is nil unless the seat won. It marks the row and
+// highlights that tile.
+func (m Model) renderSeatRow(s game.Seat, tiles []tile.Tile, winTile *tile.Tile) string {
+	prefix, label := nonWinnerRowPrefix, seatLabel(s)
+	if winTile != nil {
+		bold := lipgloss.NewStyle().Bold(true)
+		prefix, label = bold.Render(winnerRowPrefix), bold.Render(label)
 	}
-	hand := m.renderSeatHand(s, isWinner, winTile)
-	melds := m.renderOpenMeldsForSeat(s)
-	parts := []string{prefix + label, "  ", hand}
-	if melds != "" {
+	parts := []string{prefix + label, "  ", m.renderSeatHand(tiles, winTile)}
+	if melds := m.renderOpenMeldsForSeat(s); melds != "" {
 		parts = append(parts, "  ", melds)
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, parts...)
 }
 
-// renderSeatHand renders the seat's concealed hand face-up, sorted by
-// tile-ID for consistent display across seats. When isWinner is true,
-// the first index whose tile-ID matches winTile.ID is highlighted via
-// focusedTileStyle to mark the winning tile.
-func (m Model) renderSeatHand(s game.Seat, isWinner bool, winTile tile.Tile) string {
-	hand := append([]tile.Tile{}, m.game.Hand(s)...)
-	sort.Slice(hand, func(i, j int) bool { return hand[i].ID < hand[j].ID })
+// renderSeatHand renders the tiles face-up, sorted by ID. It highlights one
+// tile that equals winTile.
+func (m Model) renderSeatHand(tiles []tile.Tile, winTile *tile.Tile) string {
+	tiles = slices.Clone(tiles)
+	slices.SortStableFunc(tiles, func(a, b tile.Tile) int { return cmp.Compare(a.ID, b.ID) })
 	winIdx := -1
-	if isWinner {
-		for i, t := range hand {
-			if t.ID == winTile.ID {
-				winIdx = i
-				break
-			}
-		}
+	if winTile != nil {
+		winIdx = slices.Index(tiles, *winTile)
 	}
-	cells := make([]string, 0, len(hand))
-	for i, t := range hand {
+	cells := make([]string, 0, len(tiles))
+	for i, t := range tiles {
 		block := strings.Join(m.renderer.Tile(t), "\n")
 		if i == winIdx {
 			block = focusedTileStyle.Render(block)

@@ -2,6 +2,7 @@ package play
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -195,18 +196,37 @@ func TestFooterLightsUpTheKeysThatWork(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			m, g := newTable(t)
-			g.SetTestHand(game.SeatSouth, tiles(t, tc.hand))
-			g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
-			footer := m.renderFooter()
+			position := func() Model {
+				m, g := newTable(t)
+				g.SetTestHand(game.SeatSouth, tiles(t, tc.hand))
+				g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
+				m.cursor = len(m.Hand()) - 1
+				return m
+			}
+			footer := position().renderFooter()
 			for _, b := range footerKeys {
+				if len(b.Key) > 1 {
+					continue // the cursor keys
+				}
 				label := b.Key + " " + b.Label
 				live := strings.Contains(footer, liveKeyStyle.Render(label))
-				if strings.Contains(tc.live, b.Key) && !live {
-					t.Errorf("%q is not live", label)
+				if !strings.Contains(tc.live+tc.dead, b.Key) {
+					if !live {
+						t.Errorf("%q is not live", label)
+					}
+					continue
 				}
-				if strings.Contains(tc.dead, b.Key) && live {
-					t.Errorf("%q is not greyed", label)
+				if want := strings.Contains(tc.live, b.Key); live != want {
+					t.Errorf("%q: live = %v, want %v", label, live, want)
+				}
+			}
+			for _, key := range strings.Fields(tc.live + " " + tc.dead) {
+				m := position()
+				before := fingerprint(m)
+				m = pressKey(t, m, strings.ToLower(key))
+				acts := fingerprint(m) != before
+				if live := strings.Contains(tc.live, key); acts != live {
+					t.Errorf("%s: live = %v, but it acts = %v", key, live, acts)
 				}
 			}
 		})
@@ -265,7 +285,8 @@ func TestPlayScreenFitsTheTerminal(t *testing.T) {
 			g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 			updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
 			m = pressKey(t, updated.(Model), "k")
-			m = pressKey(t, m, "t") // adds a message to the footer
+			m = pressKey(t, m, "?") // adds a line
+			m = pressKey(t, m, "t") // adds a message
 			screen := m.View().Content
 			for line := range strings.Lines(screen) {
 				if w := lipgloss.Width(strings.TrimRight(line, "\n")); w > size.width {
@@ -275,7 +296,7 @@ func TestPlayScreenFitsTheTerminal(t *testing.T) {
 			if h := lipgloss.Height(screen); h > size.height {
 				t.Errorf("screen is %d rows high", h)
 			}
-			for _, want := range []string{"25000", "Quit", m.ackText} {
+			for _, want := range []string{"25000", "Quit", "Wait:", m.ackText} {
 				if !strings.Contains(screen, want) {
 					t.Errorf("screen does not show %q", want)
 				}
@@ -301,4 +322,112 @@ func TestEndPanelShowsEveryScoreOn80Columns(t *testing.T) {
 	if !strings.Contains(screen, "North -8000 (→17000)") {
 		t.Errorf("no score for North:\n%s", screen)
 	}
+}
+
+func TestPeekShowsTheWaitAfterTheSelectedDiscard(t *testing.T) {
+	m, g := newTable(t)
+	g.SetTestHand(game.SeatSouth, tiles(t, tenpai+"9m"))
+	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
+	m.cursor = 13
+	m = pressKey(t, m, "?")
+	if footer := m.renderFooter(); !strings.Contains(footer, "Wait: 6s 9s  (after 9m)") {
+		t.Errorf("footer = %q, want the wait after discarding the drawn 9m", footer)
+	}
+	m = pressKey(t, m, "1")
+	if footer := m.renderFooter(); !strings.Contains(footer, "Wait: (not tenpai)  Shanten: 1  (after 1m)") {
+		t.Errorf("footer = %q, want no wait after discarding 1m", footer)
+	}
+	if footer := pressKey(t, m, "?").renderFooter(); strings.Contains(footer, "Wait:") {
+		t.Errorf("a second ? leaves the peek line: %q", footer)
+	}
+	if footer := pressKey(t, m, "d").renderFooter(); strings.Contains(footer, "Wait:") {
+		t.Errorf("a discard leaves the peek line: %q", footer)
+	}
+}
+
+func TestCallWindowShowsPeekAndMessages(t *testing.T) {
+	m, g := newTable(t)
+	g.SetTestHand(game.SeatSouth, tiles(t, "123m46m456789p22s")) // no yaku on 5m
+	g.SetTestPond(game.SeatEast, tiles(t, "5m"))
+	g.SetTestState(game.StateAwaitingClaims{Discard: tiles(t, "5m")[0], Discarder: game.SeatEast})
+	if footer := pressKey(t, m, "?").renderFooter(); !strings.Contains(footer, "Wait: 5m") {
+		t.Errorf("footer = %q, want the wait", footer)
+	}
+	for key, want := range map[string]string{
+		"p": "pon: illegal", "k": "kan: illegal", "r": "ron: no yaku",
+	} {
+		if footer := pressKey(t, m, key).renderFooter(); !strings.Contains(footer, want) {
+			t.Errorf("footer after %s = %q, want %q", key, footer, want)
+		}
+	}
+}
+
+func TestMessageIsGoneWhenTheHumanHasToAct(t *testing.T) {
+	m, g := newTable(t)
+	g.SetTestState(game.StateAwaitingDraw{Player: game.SeatEast})
+	m = pressKey(t, m, "t")
+	if m.ackText == "" {
+		t.Fatal("tsumo on a bot's turn gives no message")
+	}
+	for range 20 {
+		if !m.isBotTurn() {
+			break
+		}
+		updated, _ := m.Update(BotTickMsg{})
+		m = updated.(Model)
+	}
+	if m.isBotTurn() || m.ackText != "" {
+		t.Errorf("state %#v shows %q, want the human's turn without a message", g.State(), m.ackText)
+	}
+}
+
+func TestRevealPanelShowsTheWinningTile(t *testing.T) {
+	win := func(t *testing.T, setUp func(*game.Game)) string {
+		t.Helper()
+		gm := game.NewMatch(7)
+		g := gm.CurrentGame()
+		for s := range game.Seat(4) {
+			g.SetTestHand(s, tiles(t, noten))
+		}
+		g.SetTestHand(game.SeatSouth, tiles(t, tenpai))
+		setUp(g)
+		return pressKey(t, NewWithMatch(ASCIIRenderer{}, gm), "r").renderEndPanel()
+	}
+	style := regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	row := func(t *testing.T, panel, seat string) string {
+		t.Helper()
+		lines := strings.Split(style.ReplaceAllString(panel, ""), "\n")
+		for i, line := range lines {
+			if len(line) > 4 && strings.HasPrefix(line[4:], seat) {
+				return strings.Join(lines[i:i+3], "\n")
+			}
+		}
+		t.Fatalf("no row for %s:\n%s", seat, panel)
+		return ""
+	}
+	nine := tiles(t, "9s")[0]
+	t.Run("ron", func(t *testing.T) {
+		panel := win(t, func(g *game.Game) {
+			g.SetTestPond(game.SeatEast, tiles(t, "9s"))
+			g.SetTestState(game.StateAwaitingClaims{Discard: nine, Discarder: game.SeatEast})
+		})
+		if south := row(t, panel, "South"); strings.Count(south, "9s") != 1 {
+			t.Errorf("South's row does not show the 9s once:\n%s", south)
+		}
+	})
+	t.Run("chankan", func(t *testing.T) {
+		panel := win(t, func(g *game.Game) {
+			g.SetTestHand(game.SeatWest, tiles(t, "9s147m147p147s"))
+			g.SetTestMeld(game.SeatWest, game.Meld{
+				Kind: game.MeldPon, Tiles: tiles(t, "999s"), From: game.SeatNorth,
+			})
+			g.SetTestState(game.StateAwaitingChankan{UpgradeTile: nine, Declarer: game.SeatWest})
+		})
+		if south := row(t, panel, "South"); strings.Count(south, "9s") != 1 {
+			t.Errorf("South's row does not show the 9s once:\n%s", south)
+		}
+		if west := row(t, panel, "West"); strings.Count(west, "9s") != 3 {
+			t.Errorf("West's row does not show three 9s:\n%s", west)
+		}
+	})
 }
