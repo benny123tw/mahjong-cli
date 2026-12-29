@@ -82,7 +82,7 @@ get_latest_tag() {
     log_err "curl or wget required"
     exit 1
   fi
-  echo "$final" | sed -E 's|.*/tag/([^/?]+).*$|\1|'
+  echo "$final" | sed -nE 's|.*/tag/([^/?]+).*$|\1|p'
 }
 
 # Download file
@@ -106,7 +106,7 @@ verify_checksum() {
   checksums=$2
   filename=$(basename "$file")
 
-  want=$(grep "$filename" "$checksums" | cut -d ' ' -f 1)
+  want=$(awk -v name="$filename" '$2 == name { print $1 }' "$checksums")
   if [ -z "$want" ]; then
     log_err "checksum not found for $filename"
     return 1
