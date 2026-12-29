@@ -889,26 +889,28 @@ func (m Model) renderStatus() string {
 		sticks = m.match.RiichiSticks()
 		humanScore = m.match.Scores()[HumanSeat]
 	}
-	if m.tier() == TierFloor {
-		// Floor format mirrors the draft mockup: compact, label-stripped,
-		// fits a 60-col terminal. The wider format below would overflow at
-		// the Floor minimum.
-		return statusStyle.Render(fmt.Sprintf(
-			"%s · H%d · R%d · W%d · D %s · S · %d",
-			handLabel, honba, sticks, wallRemaining, m.doraIndicators(), humanScore,
-		))
-	}
-	return statusStyle.Render(
+	dora := m.doraIndicators()
+	return statusStyle.Render(m.widestFit(
 		fmt.Sprintf(
 			"%s  ·  Honba %d  ·  Riichi %d  ·  Wall %d  ·  Dora: %s  ·  Seat: South  ·  Score %d",
-			handLabel,
-			honba,
-			sticks,
-			wallRemaining,
-			m.doraIndicators(),
-			humanScore,
+			handLabel, honba, sticks, wallRemaining, dora, humanScore,
 		),
-	)
+		fmt.Sprintf(
+			"%s · H%d · R%d · W%d · D %s · S · %d",
+			handLabel, honba, sticks, wallRemaining, dora, humanScore,
+		),
+	))
+}
+
+// widestFit returns the first form that the terminal is wide enough for, or the
+// last one.
+func (m Model) widestFit(forms ...string) string {
+	for _, form := range forms {
+		if m.width == 0 || lipgloss.Width(form) <= m.width {
+			return form
+		}
+	}
+	return forms[len(forms)-1]
 }
 
 // doraIndicators lists every revealed indicator, since each kan adds one.
@@ -1285,33 +1287,35 @@ func (m Model) renderFooter() string {
 			return cf
 		}
 	}
-	keys := FooterKeys
-	sep := "  "
-	if m.tier() == TierFloor {
-		keys = floorFooterKeys
-		sep = " "
-	}
-	parts := make([]string, 0, len(keys))
-	for _, b := range keys {
-		s := fmt.Sprintf("%s %s", b.Key, b.Label)
-		if m.isKeyLive(b.Key) {
-			s = liveKeyStyle.Render(s)
-		} else {
-			s = greyedKeyStyle.Render(s)
-		}
-		parts = append(parts, s)
-	}
-	footer := strings.Join(parts, sep)
+	var notes []string
 	if m.ackText != "" {
-		footer += "    " + cursorMarkStyle.Render("["+m.ackText+"]")
+		notes = append(notes, cursorMarkStyle.Render("["+m.ackText+"]"))
 	}
 	if badge := m.renderFuritenBadge(); badge != "" {
-		footer += "    " + badge
+		notes = append(notes, badge)
+	}
+	long, short := m.renderKeys(footerKeys, "  "), m.renderKeys(shortFooterKeys, " ")
+	footer := m.widestFit(long, short)
+	if len(notes) > 0 {
+		note := strings.Join(notes, "    ")
+		footer = m.widestFit(long+"    "+note, short+"    "+note, footer+"\n"+note)
 	}
 	if m.peekVisible {
 		footer += "\n" + m.renderPeekLine()
 	}
 	return footer
+}
+
+func (m Model) renderKeys(keys []KeyBinding, sep string) string {
+	parts := make([]string, 0, len(keys))
+	for _, b := range keys {
+		style := greyedKeyStyle
+		if m.isKeyLive(b.Key) {
+			style = liveKeyStyle
+		}
+		parts = append(parts, style.Render(b.Key+" "+b.Label))
+	}
+	return strings.Join(parts, sep)
 }
 
 // renderFuritenBadge returns the standalone furiten badge ("[FURITEN]" in

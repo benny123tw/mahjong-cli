@@ -1,8 +1,12 @@
 package play
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
@@ -184,7 +188,7 @@ func TestFooterLightsUpTheKeysThatWork(t *testing.T) {
 		name, hand string
 		live, dead string
 	}{
-		{"nothing to declare", noten + "9m", "D", "R T K P C"},
+		{"nothing to declare", noten + "9m", "D", "R T K"},
 		{"riichi", tenpai + "9m", "D R", "T K"},
 		{"win", tenpai + "9s", "D R T", "K"},
 		{"ankan", "1111m47m147p147s12z", "D K", "R T"},
@@ -195,7 +199,7 @@ func TestFooterLightsUpTheKeysThatWork(t *testing.T) {
 			g.SetTestHand(game.SeatSouth, tiles(t, tc.hand))
 			g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 			footer := m.renderFooter()
-			for _, b := range FooterKeys {
+			for _, b := range footerKeys {
 				label := b.Key + " " + b.Label
 				live := strings.Contains(footer, liveKeyStyle.Render(label))
 				if strings.Contains(tc.live, b.Key) && !live {
@@ -249,5 +253,33 @@ func TestStatusBarShowsEveryDoraIndicator(t *testing.T) {
 	want := indicators[0].String() + " " + indicators[1].String()
 	if status := m.renderStatus(); !strings.Contains(status, want) {
 		t.Errorf("status = %q, want it to show %q", status, want)
+	}
+}
+
+func TestPlayScreenFitsTheTerminal(t *testing.T) {
+	for _, size := range []struct{ width, height int }{{60, 20}, {80, 24}, {100, 30}, {120, 36}} {
+		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
+			m, g := newTable(t)
+			g.SetTestHand(game.SeatSouth, tiles(t, "1111m47m147p147s12z"))
+			g.SetTestPond(game.SeatSouth, tiles(t, "9m"))
+			g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
+			updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+			m = pressKey(t, updated.(Model), "k")
+			m = pressKey(t, m, "t") // adds a message to the footer
+			screen := m.View().Content
+			for line := range strings.Lines(screen) {
+				if w := lipgloss.Width(strings.TrimRight(line, "\n")); w > size.width {
+					t.Errorf("line is %d columns wide: %q", w, line)
+				}
+			}
+			if h := lipgloss.Height(screen); h > size.height {
+				t.Errorf("screen is %d rows high", h)
+			}
+			for _, want := range []string{"25000", "Quit", m.ackText} {
+				if !strings.Contains(screen, want) {
+					t.Errorf("screen does not show %q", want)
+				}
+			}
+		})
 	}
 }

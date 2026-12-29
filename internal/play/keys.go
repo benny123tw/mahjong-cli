@@ -6,27 +6,23 @@ type KeyBinding struct {
 	Label string
 }
 
-// FooterKeys is the keymap rendered in the action footer at Default tier
-// and above, in display order. Keys that would do nothing now are greyed.
-var FooterKeys = []KeyBinding{
+// footerKeys is the action footer, in display order. Keys that would do nothing
+// now are greyed. Pon, chi, and pass only work in the call window, which has its
+// own footer.
+var footerKeys = []KeyBinding{
 	{Key: "←/→", Label: "Move"},
 	{Key: "1-9", Label: "Jump"},
 	{Key: "D", Label: "Discard"},
 	{Key: "R", Label: "Riichi"},
 	{Key: "T", Label: "Tsumo"},
-	{Key: "P", Label: "Pon"},
-	{Key: "C", Label: "Chi"},
 	{Key: "K", Label: "Kan"},
-	{Key: "Spc", Label: "Pass"},
 	{Key: "?", Label: "Peek"},
 	{Key: "Q", Label: "Quit"},
 }
 
-// floorFooterKeys is the abbreviated keymap rendered at the Floor tier where
-// the full FooterKeys layout would overflow a 60-column terminal. Less
-// critical keys (Move/Jump arrows, Pon/Chi/Pass) are dropped — arrow keys
-// remain functional, the player just doesn't see them advertised.
-var floorFooterKeys = []KeyBinding{
+// shortFooterKeys replaces footerKeys on a line that is too narrow for them.
+// The keys it leaves out still work.
+var shortFooterKeys = []KeyBinding{
 	{Key: "D", Label: "Disc"},
 	{Key: "R", Label: "Rii"},
 	{Key: "T", Label: "Tsu"},
@@ -36,8 +32,7 @@ var floorFooterKeys = []KeyBinding{
 }
 
 // isKeyLive reports whether the key does something while the action footer is
-// showing. Pon, chi, and pass only work in the call window, which has its own
-// footer.
+// showing.
 func (m Model) isKeyLive(key string) bool {
 	switch key {
 	case "D":
@@ -48,8 +43,6 @@ func (m Model) isKeyLive(key string) bool {
 		return m.game != nil && m.game.CheckTsumo(HumanSeat) == nil
 	case "K":
 		return humanKanLegal(m)
-	case "P", "C", "Spc":
-		return false
 	}
 	return true
 }
