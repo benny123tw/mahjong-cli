@@ -2,6 +2,7 @@ package tile
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -40,7 +41,8 @@ func ParseOne(s string) (Tile, error) {
 //	         7z=Chun (red dragon)
 //
 // It rejects tile codes outside these ranges, digits without a suit letter, and
-// more than 4 copies of a tile. A red five counts as a five.
+// more than 4 copies of a tile. A red five counts as a five, and each suit has
+// only one.
 func ParseTiles(s string) ([]Tile, error) {
 	var tiles []Tile
 	var counts [TileCount]int
@@ -60,6 +62,9 @@ func ParseTiles(s string) ([]Tile, error) {
 			counts[t.ID]++
 			if counts[t.ID] > 4 {
 				return nil, fmt.Errorf("more than 4 copies of tile %s", Tile{ID: t.ID})
+			}
+			if t.Red && slices.Contains(tiles, t) {
+				return nil, fmt.Errorf("more than 1 red five %s", t)
 			}
 			tiles = append(tiles, t)
 		}

@@ -177,3 +177,12 @@ func TestParseOne_Length(t *testing.T) {
 		t.Error("ParseOne with len 3 should fail")
 	}
 }
+
+func TestParseTiles_OneRedFivePerSuit(t *testing.T) {
+	if _, err := ParseTiles("0m0p0s555m"); err != nil {
+		t.Errorf("one red five in each suit: %v", err)
+	}
+	if _, err := ParseTiles("00m"); err == nil {
+		t.Error("two red fives of one suit: no error")
+	}
+}
