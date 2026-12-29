@@ -214,6 +214,34 @@ func TestYaku_Iipeikou_NotInChiitoitsu(t *testing.T) {
 	}
 }
 
+func TestYaku_Chiitoitsu(t *testing.T) {
+	// A pure seven-pairs hand with no overlapping yaku (mixed suits so no
+	// honitsu; contains 8m/9s/East so not tanyao). Without the chiitoitsu
+	// detector this scores zero structural han and the win is rejected as
+	// yakuless.
+	h := mustHand(t, "2m2m5m5m8m8m3p3p6p6p9s9s1z1z", "1z")
+	decomps := hand.Decompose(h)
+	found := false
+	for _, d := range decomps {
+		if d.Form != hand.FormChiitoitsu {
+			continue
+		}
+		found = true
+		ms := Evaluate(d, h, southEastCtx())
+		if !haveYaku(ms, "Chiitoitsu") {
+			t.Errorf("Chiitoitsu yaku missing; got %v", ms)
+		}
+		for _, m := range ms {
+			if m.Name == "Chiitoitsu" && m.Han != 2 {
+				t.Errorf("Chiitoitsu han = %d, want 2", m.Han)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("expected a chiitoitsu decomposition for this hand")
+	}
+}
+
 func TestYaku_Toitoi(t *testing.T) {
 	// Winning tile on a triplet (shanpon-ron) downgrades that triplet for
 	// suuankou-counting; without this, the 4-concealed-triplet shape would

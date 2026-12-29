@@ -51,6 +51,7 @@ func Detectors() []Detector {
 		detectDoubleRiichi,
 		detectIppatsu,
 		detectMenzenTsumo,
+		detectChiitoitsu,
 		detectPinfu,
 		detectTanyao,
 		detectYakuhai,
@@ -278,6 +279,18 @@ func detectRiichi(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 		return []Match{{Name: "Riichi", Han: 1}}
 	}
 	return nil
+}
+
+// detectChiitoitsu awards the seven-pairs yaku (2 han, always concealed).
+// The decomposer already validates the seven-distinct-pairs shape and tags it
+// FormChiitoitsu, so this detector is a one-line form check. Without it a
+// plain seven-pairs hand scores zero structural han and the engine rejects it
+// as a yakuless win.
+func detectChiitoitsu(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
+	if d.Form != hand.FormChiitoitsu {
+		return nil
+	}
+	return []Match{{Name: "Chiitoitsu", Han: 2}}
 }
 
 func detectMenzenTsumo(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
