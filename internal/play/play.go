@@ -13,6 +13,7 @@
 package play
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -21,7 +22,6 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
-	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/hand"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 )
@@ -64,7 +64,6 @@ type Model struct {
 	// peek cache for `?` key. Zero values mean "not yet asked".
 	peekShanten int
 	peekMachi   []uint8
-	peekHandLen int
 
 	// peekVisible is the TUI-only visibility flag toggled by the `?` key.
 	// When true, the action footer renders an extra "Wait: ..." line below
@@ -78,8 +77,7 @@ type Model struct {
 	// Update treats any keypress as "advance to next hand".
 	pendingTransition *game.TransitionResult
 
-	// transient feedback strings shown in the footer.
-	ackKey  string
+	// ackText is the feedback on the last key press, shown in the footer.
 	ackText string
 }
 
@@ -113,7 +111,7 @@ func NewWithMatch(renderer Renderer, m *game.Match) Model {
 		game:        m.CurrentGame(),
 		renderer:    renderer,
 		peekShanten: peekUnknown,
-	}
+	}.maybeAdvanceMatch()
 }
 
 // Hand returns the active hand tiles for the human player. When backed by a
@@ -153,7 +151,7 @@ func (m Model) PeekShanten() int { return m.peekShanten }
 func (m Model) PeekMachi() []uint8 { return m.peekMachi }
 
 // AckText returns the transient footer feedback string (e.g., "no yaku —
-// cannot win"). Cleared on next non-ack action.
+// cannot win"). The next key press clears it.
 func (m Model) AckText() string { return m.ackText }
 
 // Init returns a bot tick command when the round starts on a bot seat
@@ -175,49 +173,62 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		return m, nil
 	case BotTickMsg:
-		// Drop bot ticks while reviewing the ack panel. The keypress on the
-		// panel will resume the loop.
 		if m.pendingTransition != nil {
-			return m, nil
-		}
-		m = m.maybeAdvanceMatch()
-		if m.pendingTransition != nil {
-			return m, nil
+			return m, nil // the key press on the panel resumes the loop
 		}
 		return m.handleBotTick()
 	case tea.KeyPressMsg:
-		// Standings screen: only quit keys are honored.
-		if m.match != nil && m.match.IsFinished() {
-			if k := msg.String(); k == "q" || k == "ctrl+c" {
-				return m, tea.Quit
-			}
-			return m, nil
-		}
-		// Ack panel: any keypress advances to the next hand.
-		if m.pendingTransition != nil {
-			m.pendingTransition = nil
-			if m.match != nil {
-				m.game = m.match.CurrentGame()
-			}
-			m.peekShanten = peekUnknown
-			m.peekMachi = nil
-			m.peekVisible = false
-			m = m.autoDrawHuman()
-			return m, m.maybeBotTickCmd()
-		}
-		m = m.maybeAdvanceMatch()
-		if m.pendingTransition != nil {
-			return m, nil
-		}
-		updated, cmd := m.handleKey(msg.String())
-		if cmd != nil {
-			return updated, cmd
-		}
-		mu, _ := updated.(Model)
-		mu = mu.autoDrawHuman()
-		return mu, mu.maybeBotTickCmd()
+		return m.handleKeyPress(msg.String())
 	}
 	return m, nil
+}
+
+// handleKeyPress routes a key to the screen that is showing: the end-of-hand
+// panel, then the final standings, then the game.
+func (m Model) handleKeyPress(key string) (tea.Model, tea.Cmd) {
+	if key == "ctrl+c" {
+		return m, tea.Quit
+	}
+	if m.pendingTransition != nil {
+		m.pendingTransition = nil
+		if m.match.IsFinished() {
+			return m, nil
+		}
+		m.game = m.match.CurrentGame()
+		m.ackText = ""
+		m = m.resetPeek().settle()
+		return m, m.maybeBotTickCmd()
+	}
+	if key == "q" {
+		return m, tea.Quit
+	}
+	if m.match != nil && m.match.IsFinished() {
+		return m, nil
+	}
+	if m = m.maybeAdvanceMatch(); m.pendingTransition != nil {
+		return m, nil
+	}
+
+	// On a bot's turn a tick is already on its way. A second one would make the
+	// bots play twice as fast.
+	tickPending := m.isBotTurn()
+	m.ackText = ""
+	m = m.handleKey(key).settle()
+	if tickPending {
+		return m, nil
+	}
+	return m, m.maybeBotTickCmd()
+}
+
+// settle does what needs no decision after an input: the human's draw, or the
+// end-of-hand panel.
+func (m Model) settle() Model {
+	m = m.autoDrawHuman()
+	if m.game != nil {
+		m.cursor = min(m.cursor, max(0, len(m.game.Hand(HumanSeat))-1))
+	}
+	m = m.maybeAdvanceMatch()
+	return m
 }
 
 // maybeAdvanceMatch checks whether the active hand has terminated and, if
@@ -254,11 +265,21 @@ func (m Model) autoDrawHuman() Model {
 	}
 	if s, ok := m.game.State().(game.StateAwaitingDraw); ok && s.Player == HumanSeat {
 		if _, err := m.game.Step(game.InputDraw{}); err == nil {
-			if n := len(m.game.Hand(HumanSeat)); n > 0 {
-				m.cursor = n - 1
-			}
+			m = m.focusDrawnTile()
 		}
 	}
+	return m
+}
+
+func (m Model) focusDrawnTile() Model {
+	m.cursor = max(0, len(m.game.Hand(HumanSeat))-1)
+	return m
+}
+
+func (m Model) resetPeek() Model {
+	m.peekShanten = peekUnknown
+	m.peekMachi = nil
+	m.peekVisible = false
 	return m
 }
 
@@ -274,8 +295,8 @@ func (m Model) maybeBotTickCmd() tea.Cmd {
 	return tea.Tick(botTickInterval, func(time.Time) tea.Msg { return BotTickMsg{} })
 }
 
-// isBotTurn reports whether the underlying state expects an action from a
-// non-human seat (any seat that isn't HumanSeat).
+// isBotTurn reports whether the game goes on without the human: a bot has to
+// act, or a tile is open for claims and the human has no legal claim on it.
 func (m Model) isBotTurn() bool {
 	if m.game == nil {
 		return false
@@ -285,52 +306,8 @@ func (m Model) isBotTurn() bool {
 		return s.Player != HumanSeat
 	case game.StateAwaitingDiscard:
 		return s.Player != HumanSeat
-	case game.StateAwaitingChankan:
-		// When the human is the shouminkan declarer, only bots can ron
-		// (the declarer can't ron on their own upgrade tile). When a bot
-		// is the declarer, defer to the human only when their hand could
-		// produce a chankan ron.
-		if s.Declarer == HumanSeat {
-			return true
-		}
-		humanHand := m.game.Hand(HumanSeat)
-		concealed := append([]tile.Tile{}, humanHand...)
-		concealed = append(concealed, s.UpgradeTile)
-		if hand.IsWinning(hand.Hand{Concealed: concealed}) && !m.game.IsFuriten(HumanSeat) {
-			return false
-		}
-		return true
-	case game.StateAwaitingClaims:
-		// In claims state, defer to the human whenever they have any legal
-		// claim — ron, pon, chi, or daiminkan. Otherwise auto-tick: bots
-		// auto-pass in v1 (real bot pon/chi/ron logic ships in add-smart-ai),
-		// and there's nothing for the human to decide.
-		//
-		// Ron MUST be included here: if it were omitted, a winning discard
-		// the human can't also pon/chi (e.g. a non-kamicha discard, or a
-		// tanki/ryanmen wait) would auto-pass before the player could press
-		// R — and stepFromAwaitingClaims would arm temp-furiten, locking out
-		// later rons too. That made ron effectively impossible.
-		//
-		// You cannot claim your own discard — when the human is the
-		// discarder, no claim prompt should fire.
-		if s.Discarder == HumanSeat {
-			return true
-		}
-		humanHand := m.game.Hand(HumanSeat)
-		if m.humanCanRon(s.Discard) {
-			return false
-		}
-		if game.CanPon(humanHand, s.Discard) {
-			return false
-		}
-		if game.CanKan(humanHand, s.Discard) {
-			return false
-		}
-		if len(game.CanChi(humanHand, s.Discard, s.Discarder, HumanSeat)) > 0 {
-			return false
-		}
-		return true
+	case game.StateAwaitingClaims, game.StateAwaitingChankan:
+		return !m.game.LegalClaims(HumanSeat).Any()
 	}
 	return false
 }
@@ -352,68 +329,25 @@ func (m Model) handleBotTick() (tea.Model, tea.Cmd) {
 		_, _ = m.game.Step(game.InputDraw{})
 	case game.StateAwaitingDiscard:
 		m.dispatchBotDiscard(s.Player)
-	case game.StateAwaitingClaims:
-		m.dispatchBotClaims(s)
-	case game.StateAwaitingChankan:
-		m.dispatchBotChankan(s)
+	case game.StateAwaitingClaims, game.StateAwaitingChankan:
+		_ = m.submitClaims(game.Claim{Kind: game.ClaimPass})
 	}
-	m = m.autoDrawHuman()
+	m = m.settle()
 	return m, m.maybeBotTickCmd()
 }
 
-// dispatchBotChankan evaluates ron for each non-declarer bot during a
-// chankan window. Pon/chi are not legal here. Each bot considers whether
-// the upgrade tile completes a yaku-bearing winning shape on their hand;
-// the chankan flag flips on automatically inside `Game.contextForWin`.
-func (m Model) dispatchBotChankan(cs game.StateAwaitingChankan) {
-	claims := map[game.Seat]game.Claim{}
-	for _, seat := range []game.Seat{game.SeatEast, game.SeatSouth, game.SeatWest, game.SeatNorth} {
-		if seat == cs.Declarer || seat == HumanSeat {
-			continue
-		}
-		hd := m.game.Hand(seat)
-		concealed := append([]tile.Tile{}, hd...)
-		concealed = append(concealed, cs.UpgradeTile)
-		// Augment the bot context so the chankan flag is observed during
-		// preflight evaluation. The engine's contextForWin will set it
-		// definitively when the round ends.
-		ctx := m.botContextForWin(seat)
-		ctx.Chankan = true
-		if calc.Analyze(hand.Hand{
-			Concealed: concealed,
-			Winning:   cs.UpgradeTile,
-			IsTsumo:   false,
-			Open:      m.game.IsHandOpen(seat),
-		}, ctx) != nil && !m.game.IsFuriten(seat) {
-			claims[seat] = game.Claim{Kind: game.ClaimRon}
-		}
-	}
-	_, _ = m.game.Step(game.InputResolveClaims{Claims: claims})
-}
-
 // dispatchBotDiscard runs the bot's discard-phase decisions in priority
-// order: tsumo if the 14-tile hand wins, riichi if tenpai-after-discard,
-// otherwise the isolation-heuristic discard. The order matches the spec'd
-// Bot Decision Strategy: Tsumo > Riichi > regular discard.
+// order: tsumo, riichi if tenpai-after-discard, otherwise the heuristic
+// discard. A bot in riichi discards the tile it drew.
 func (m Model) dispatchBotDiscard(seat game.Seat) {
+	if m.game.CheckTsumo(seat) == nil {
+		_, _ = m.game.Step(game.InputDeclareTsumo{})
+		return
+	}
 	hd := m.game.Hand(seat)
-	// Tsumo check: build a 14-tile winning Hand and run calc.Analyze. The
-	// engine's InputDeclareTsumo also re-validates, so this is just a
-	// pre-flight to know whether to declare or fall through.
-	if len(hd) == 14 {
-		drawn := hd[len(hd)-1]
-		ctx := m.botContextForWin(seat)
-		if calc.Analyze(hand.Hand{
-			Concealed: hd,
-			Winning:   drawn,
-			IsTsumo:   true,
-			Open:      m.game.IsHandOpen(seat),
-		}, ctx) != nil {
-			if _, err := m.game.Step(game.InputDeclareTsumo{}); err == nil {
-				return
-			}
-			// Fall through if engine rejected (e.g., yakuless edge case).
-		}
+	if m.game.IsRiichiDeclared(seat) {
+		_, _ = m.game.Step(game.InputDiscard{Index: len(hd) - 1})
+		return
 	}
 
 	bot := game.Bot{Seat: seat, Rng: m.game.Wall().Rand()}
@@ -430,12 +364,11 @@ func (m Model) dispatchBotDiscard(seat game.Seat) {
 
 	danger := m.assembleDangerMap(seat, hd)
 	// Fold mode: when at least one opponent has declared riichi (danger map
-	// non-empty) AND the bot's 14-tile hand is shanten >= 2, switch from the
-	// push-mode K=2000 blend to fold-mode K=1_000_000 so the bot picks the
-	// safest tile regardless of isolation. Per the Bot Decision Strategy
-	// fold-mode rule.
+	// non-empty) AND the bot's hand is shanten >= 2, switch from the push-mode
+	// blend to fold-mode so the bot picks the safest tile regardless of
+	// isolation.
 	var idx int
-	if len(danger) > 0 && hand.Shanten(hand.Hand{Concealed: hd}) >= 2 {
+	if len(danger) > 0 && hand.Shanten(m.game.SeatHand(seat)) >= 2 {
 		idx = max(bot.FoldDiscard(hd, danger), 0)
 	} else {
 		idx = max(bot.DangerAwarePickDiscard(hd, danger), 0)
@@ -465,7 +398,7 @@ func (m Model) assembleDangerMap(seat game.Seat, hand []tile.Tile) map[uint8]int
 		if !m.game.IsRiichiDeclared(opp) {
 			continue
 		}
-		oppPond := m.game.Discards(opp)
+		oppPond := m.game.Discarded(opp)
 		for _, t := range oppPond {
 			setDanger(t.ID, 0)
 		}
@@ -478,103 +411,62 @@ func (m Model) assembleDangerMap(seat game.Seat, hand []tile.Tile) map[uint8]int
 	return danger
 }
 
-// dispatchBotClaims iterates non-discarder bot seats and collects each
-// bot's claim (ron > pon > chi) into a single InputResolveClaims call.
-// The human's claim is NOT auto-submitted here — they drive their own
-// keypress (R/P/C/Space). The engine's ResolveClaims enforces priority
-// across all collected claims.
-func (m Model) dispatchBotClaims(cs game.StateAwaitingClaims) {
+// botClaims collects the claim (ron > pon > chi) of each bot on the tile that is
+// open for claims.
+func (m Model) botClaims() map[game.Seat]game.Claim {
 	claims := map[game.Seat]game.Claim{}
-	for _, seat := range []game.Seat{game.SeatEast, game.SeatSouth, game.SeatWest, game.SeatNorth} {
-		if seat == cs.Discarder || seat == HumanSeat {
+	cs, _ := m.game.State().(game.StateAwaitingClaims) // in a chankan window only ron is legal
+	for seat := range game.Seat(4) {
+		if seat == HumanSeat {
+			continue
+		}
+		legal := m.game.LegalClaims(seat)
+		if legal.Ron {
+			claims[seat] = game.Claim{Kind: game.ClaimRon}
 			continue
 		}
 		hd := m.game.Hand(seat)
 		bot := game.Bot{Seat: seat, Rng: m.game.Wall().Rand()}
-
-		// Ron: calc.Analyze on concealed+discard non-nil AND not furiten.
-		concealed := append([]tile.Tile{}, hd...)
-		concealed = append(concealed, cs.Discard)
-		if calc.Analyze(hand.Hand{
-			Concealed: concealed,
-			Winning:   cs.Discard,
-			IsTsumo:   false,
-			Open:      m.game.IsHandOpen(seat),
-		}, m.botContextForWin(seat)) != nil && !m.game.IsFuriten(seat) {
-			claims[seat] = game.Claim{Kind: game.ClaimRon}
-			continue
-		}
-
-		// Pon: ShouldPon checks CanPon internally; we feed it the yakuhai
-		// flag and the bot's current shanten.
-		isYakuhai := game.IsYakuhai(cs.Discard.ID, m.game.RoundWind(), m.game.SeatWindFor(seat))
-		shanten := hand.Shanten(hand.Hand{Concealed: hd})
-		if bot.ShouldPon(hd, cs.Discard, isYakuhai, shanten) {
-			claims[seat] = game.Claim{Kind: game.ClaimPon}
-			continue
-		}
-
-		// Chi: kamicha-only. ShouldChi enforces the kamicha rule via
-		// CanChi internally, but checking here keeps the iteration cheap.
-		if seat == cs.Discarder.Next() {
-			if option, ok := bot.ShouldChi(hd, cs.Discard, cs.Discarder); ok {
-				claims[seat] = game.Claim{Kind: game.ClaimChi, ChiTiles: option}
+		if legal.Pon {
+			yakuhai := game.IsYakuhai(cs.Discard.ID, m.game.RoundWind(), m.game.SeatWindFor(seat))
+			shanten := hand.Shanten(m.game.SeatHand(seat))
+			if bot.ShouldPon(hd, cs.Discard, yakuhai, shanten) {
+				claims[seat] = game.Claim{Kind: game.ClaimPon}
 				continue
 			}
 		}
+		if len(legal.Chi) > 0 {
+			if option, ok := bot.ShouldChi(hd, cs.Discard, cs.Discarder); ok {
+				claims[seat] = game.Claim{Kind: game.ClaimChi, ChiTiles: option}
+			}
+		}
 	}
-	_, _ = m.game.Step(game.InputResolveClaims{Claims: claims})
+	return claims
 }
 
-// botContextForWin builds a calc.Context for a bot win evaluation. Mirrors
-// Game.contextForWin but for a non-human seat without exposing the engine's
-// full per-seat riichi state — tsumo/ron pre-flights only need the basic
-// scoring context (calc.Analyze rejects yakuless wins regardless). Seat
-// wind is read dealer-relative via Game.SeatWindFor so per-hand rotations
-// produce the correct yakuhai/seat-wind context.
-func (m Model) botContextForWin(seat game.Seat) calc.Context {
-	return calc.Context{
-		SeatWind:  m.game.SeatWindFor(seat),
-		RoundWind: m.game.RoundWind(),
-		Dora:      m.game.DoraIndicators(),
+// submitClaims closes the claim window with the human's answer and the claims of
+// the bots. The engine decides which claim wins.
+func (m Model) submitClaims(human game.Claim) error {
+	claims := m.botClaims()
+	if human.Kind != game.ClaimPass {
+		claims[HumanSeat] = human
 	}
+	_, err := m.game.Step(game.InputResolveClaims{Claims: claims})
+	return err
 }
 
-// humanWinsOn reports whether the human's concealed hand forms a yaku-bearing
-// winning shape if completed by `discard` (ron). Furiten is NOT considered
-// here — see humanCanRon for the legality gate. Shared by isBotTurn and
-// RenderCallFooter so the call-window prompt and the bot-tick scheduler agree
-// on exactly when a human ron is on the table.
-func (m Model) humanWinsOn(discard tile.Tile) bool {
-	if m.game == nil {
-		return false
+// claim submits the human's claim and shows the engine's error, if any.
+func (m Model) claim(c game.Claim) Model {
+	if err := m.submitClaims(c); err != nil {
+		m.ackText = err.Error()
 	}
-	concealed := append([]tile.Tile{}, m.game.Hand(HumanSeat)...)
-	concealed = append(concealed, discard)
-	return calc.Analyze(hand.Hand{
-		Concealed: concealed,
-		Winning:   discard,
-		IsTsumo:   false,
-		Open:      m.game.IsHandOpen(HumanSeat),
-	}, calc.Context{
-		SeatWind:  m.game.SeatWindFor(HumanSeat),
-		RoundWind: m.game.RoundWind(),
-		Dora:      m.game.DoraIndicators(),
-	}) != nil
+	m = m.resetPeek()
+	return m
 }
 
-// humanCanRon reports whether the human may legally ron `discard`: a
-// yaku-bearing winning shape AND not in furiten.
-func (m Model) humanCanRon(discard tile.Tile) bool {
-	return m.humanWinsOn(discard) && !m.game.IsFuriten(HumanSeat)
-}
-
-func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
-	hand := m.Hand()
-	handLen := len(hand)
+func (m Model) handleKey(key string) Model {
+	handLen := len(m.Hand())
 	switch key {
-	case "q", "ctrl+c":
-		return m, tea.Quit
 	case "left", "h":
 		if m.cursor > 0 {
 			m.cursor--
@@ -588,33 +480,44 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 		if n >= 1 {
 			m.cursor = n - 1
 		}
-	case "?":
-		return m.handlePeek(), nil
-	case "t":
-		return m.handleTsumo(), nil
-	case "d", "enter":
-		return m.handleDiscard(), nil
-	case " ", "space":
-		return m.handlePass(), nil
-	case "r":
-		return m.handleRiichiOrRon(), nil
-	case "p":
-		return m.handlePon(), nil
-	case "c":
-		return m.handleChi(), nil
-	case "k":
-		return m.handleKan(), nil
 	}
-	return m, nil
-}
-
-func (m Model) handlePeek() Model {
 	if m.game == nil {
 		return m
 	}
-	concealed := m.game.Hand(HumanSeat)
-	h := hand.Hand{Concealed: concealed}
-	if len(concealed) == 13 {
+	switch key {
+	case "?":
+		return m.handlePeek()
+	case "t":
+		return m.handleTsumo()
+	case "d", "enter":
+		return m.handleDiscard(false)
+	case " ", "space":
+		return m.handlePass()
+	case "r":
+		return m.handleRiichiOrRon()
+	case "p":
+		return m.handlePon()
+	case "c":
+		return m.handleChi()
+	case "k":
+		return m.handleKan()
+	}
+	return m
+}
+
+// isHumanDiscard reports whether the human has to discard, or declare something
+// instead.
+func (m Model) isHumanDiscard() bool {
+	if m.game == nil {
+		return false
+	}
+	st, ok := m.game.State().(game.StateAwaitingDiscard)
+	return ok && st.Player == HumanSeat
+}
+
+func (m Model) handlePeek() Model {
+	h := m.game.SeatHand(HumanSeat)
+	if len(h.Concealed) == 13 {
 		m.peekShanten = hand.Shanten(h)
 		m.peekMachi = hand.Machi(h)
 	} else if hand.IsWinning(h) {
@@ -623,235 +526,95 @@ func (m Model) handlePeek() Model {
 		m.peekShanten = -1
 		m.peekMachi = nil
 	}
-	m.peekHandLen = len(concealed)
 	m.peekVisible = !m.peekVisible
 	return m
 }
 
 func (m Model) handleTsumo() Model {
-	if m.game == nil {
-		return m
-	}
-	st, ok := m.game.State().(game.StateAwaitingDiscard)
-	if !ok || st.Player != HumanSeat {
+	if !m.isHumanDiscard() {
 		m.ackText = "tsumo: not your turn"
 		return m
 	}
-	_, err := m.game.Step(game.InputDeclareTsumo{})
-	if err != nil {
-		m.ackText = "no yaku — cannot win"
-		return m
+	if _, err := m.game.Step(game.InputDeclareTsumo{}); err != nil {
+		m.ackText = "tsumo: only after a draw"
+		if errors.Is(err, game.ErrYakulessWin) {
+			m.ackText = "no yaku — cannot win"
+		}
 	}
-	m.ackText = "tsumo!"
 	return m
 }
 
-func (m Model) handleDiscard() Model {
-	if m.game == nil {
+func (m Model) handleDiscard(riichi bool) Model {
+	if !m.isHumanDiscard() {
 		return m
 	}
-	st, ok := m.game.State().(game.StateAwaitingDiscard)
-	if !ok || st.Player != HumanSeat {
+	_, err := m.game.Step(game.InputDiscard{Index: m.cursor, Riichi: riichi})
+	switch {
+	case errors.Is(err, game.ErrIllegalDiscard) && m.game.IsRiichiDeclared(HumanSeat):
+		m.ackText = "discard: only the drawn tile after riichi"
+		return m
+	case err != nil:
+		m.ackText = err.Error()
 		return m
 	}
-	if _, err := m.game.Step(game.InputDiscard{Index: m.cursor}); err != nil {
-		m.ackText = "discard: " + err.Error()
-		return m
-	}
-	m.peekShanten = peekUnknown
-	m.peekMachi = nil
-	m.peekVisible = false
-	if m.cursor >= len(m.game.Hand(HumanSeat)) {
-		m.cursor = max(0, len(m.game.Hand(HumanSeat))-1)
-	}
-	return m
+	return m.resetPeek()
 }
 
 func (m Model) handlePass() Model {
-	if m.game == nil {
-		return m
-	}
-	if _, ok := m.game.State().(game.StateAwaitingClaims); !ok {
-		return m
-	}
-	if _, err := m.game.Step(game.InputResolveClaims{Claims: nil}); err != nil {
-		m.ackText = "pass: " + err.Error()
+	switch m.game.State().(type) {
+	case game.StateAwaitingClaims, game.StateAwaitingChankan:
+		return m.claim(game.Claim{Kind: game.ClaimPass})
 	}
 	return m
 }
 
-// handleRiichiOrRon dispatches the `r` key based on the current game state.
-// In AwaitingDiscard{Human}, R declares riichi. In AwaitingClaims with the
-// human as a non-discarder, R declares ron. Anywhere else, R is a no-op.
+// handleRiichiOrRon dispatches the `r` key: riichi on the human's own turn, ron
+// while another seat's tile is open for claims.
 func (m Model) handleRiichiOrRon() Model {
-	if m.game == nil {
-		return m
+	if m.isHumanDiscard() {
+		return m.handleDiscard(true)
 	}
-	switch s := m.game.State().(type) {
-	case game.StateAwaitingDiscard:
-		if s.Player == HumanSeat {
-			return m.handleRiichi()
-		}
-	case game.StateAwaitingClaims:
-		if s.Discarder != HumanSeat {
-			return m.handleRon()
-		}
-	}
-	return m
-}
-
-// handleRiichi submits InputDiscard{Index: cursor, Riichi: true}. On
-// ErrIllegalRiichi, probe each precondition to surface a specific reason
-// in ackText. On success, clear ackText.
-func (m Model) handleRiichi() Model {
-	if m.game == nil {
-		return m
-	}
-	if _, err := m.game.Step(game.InputDiscard{Index: m.cursor, Riichi: true}); err != nil {
-		m.ackText = riichiRejectionReason(m.game, m.cursor)
-		return m
-	}
-	m.ackText = ""
-	return m
-}
-
-// riichiRejectionReason explains why a riichi declaration was rejected by
-// re-checking each of the four preconditions in order. Used to give the
-// player a specific footer hint instead of a bare "illegal" message.
-func riichiRejectionReason(g *game.Game, cursor int) string {
-	if g.IsHandOpen(HumanSeat) {
-		return "riichi: hand is open"
-	}
-	if g.Wall().LiveRemaining() < 4 {
-		return "riichi: wall has <4 tiles"
-	}
-	humanHand := g.Hand(HumanSeat)
-	if cursor < 0 || cursor >= len(humanHand) {
-		return "riichi: cursor out of range"
-	}
-	postDiscard := append([]tile.Tile{}, humanHand[:cursor]...)
-	postDiscard = append(postDiscard, humanHand[cursor+1:]...)
-	if hand.Shanten(hand.Hand{Concealed: postDiscard}) != 0 {
-		return "riichi: hand not tenpai"
-	}
-	// Score check ordering matches engine; if all other checks pass but the
-	// engine still rejected, score must be the issue.
-	return "riichi: insufficient funds"
-}
-
-// handleRon submits InputResolveClaims with ClaimRon. On no-yaku or furiten,
-// surface a specific reason in ackText.
-func (m Model) handleRon() Model {
-	if m.game == nil {
-		return m
-	}
-	cs, ok := m.game.State().(game.StateAwaitingClaims)
-	if !ok {
-		return m
-	}
-	humanHand := m.game.Hand(HumanSeat)
-	concealed := append([]tile.Tile{}, humanHand...)
-	concealed = append(concealed, cs.Discard)
-	h := hand.Hand{
-		Concealed: concealed,
-		Winning:   cs.Discard,
-		IsTsumo:   false,
-		Open:      m.game.IsHandOpen(HumanSeat),
-	}
-	if calc.Analyze(h, calc.Context{
-		SeatWind:  m.game.SeatWindFor(HumanSeat),
-		RoundWind: m.game.RoundWind(),
-		Dora:      m.game.DoraIndicators(),
-	}) == nil {
+	switch err := m.game.CheckRon(HumanSeat); {
+	case err == nil:
+		return m.claim(game.Claim{Kind: game.ClaimRon})
+	case errors.Is(err, game.ErrYakulessWin):
 		m.ackText = "ron: no yaku"
-		return m
-	}
-	if m.game.IsFuriten(HumanSeat) {
+	case errors.Is(err, game.ErrFuritenRon):
 		m.ackText = "ron: furiten"
-		return m
-	}
-	if _, err := m.game.Step(game.InputResolveClaims{Claims: map[game.Seat]game.Claim{
-		HumanSeat: {Kind: game.ClaimRon},
-	}}); err != nil {
-		m.ackText = "ron: " + err.Error()
 	}
 	return m
 }
 
 func (m Model) handlePon() Model {
-	if m.game == nil {
-		return m
-	}
-	cs, ok := m.game.State().(game.StateAwaitingClaims)
-	if !ok {
-		return m
-	}
-	if !game.CanPon(m.game.Hand(HumanSeat), cs.Discard) {
+	if !m.game.LegalClaims(HumanSeat).Pon {
 		m.ackText = "pon: illegal"
 		return m
 	}
-	_, err := m.game.Step(game.InputResolveClaims{Claims: map[game.Seat]game.Claim{
-		HumanSeat: {Kind: game.ClaimPon},
-	}})
-	if err != nil {
-		m.ackText = "pon: " + err.Error()
-	}
-	return m
+	return m.claim(game.Claim{Kind: game.ClaimPon})
 }
 
+// handleChi claims the first legal chi. There is no menu for the others yet.
 func (m Model) handleChi() Model {
-	if m.game == nil {
-		return m
-	}
-	cs, ok := m.game.State().(game.StateAwaitingClaims)
-	if !ok {
-		return m
-	}
-	options := game.CanChi(m.game.Hand(HumanSeat), cs.Discard, cs.Discarder, HumanSeat)
+	options := m.game.LegalClaims(HumanSeat).Chi
 	if len(options) == 0 {
 		m.ackText = "chi: illegal"
 		return m
 	}
-	// V1: pick first legal option. A future trainer-aid change exposes a
-	// secondary menu when multiple options exist.
-	_, err := m.game.Step(game.InputResolveClaims{Claims: map[game.Seat]game.Claim{
-		HumanSeat: {Kind: game.ClaimChi, ChiTiles: options[0]},
-	}})
-	if err != nil {
-		m.ackText = "chi: " + err.Error()
-	}
-	return m
+	return m.claim(game.Claim{Kind: game.ClaimChi, ChiTiles: options[0]})
 }
 
 // RenderCallFooter renders the call-window footer prompt. Greyed entries are
 // illegal calls; live entries are legal claims for the human player.
-// Returns empty string when not in claims state.
+// Returns empty string when no other seat's tile is open for claims.
 func (m Model) RenderCallFooter() string {
 	if m.game == nil {
 		return ""
 	}
-	cs, ok := m.game.State().(game.StateAwaitingClaims)
-	if !ok {
+	ronErr := m.game.CheckRon(HumanSeat)
+	if errors.Is(ronErr, game.ErrInvalidInputForState) {
 		return ""
 	}
-	// You cannot claim your own discard — suppress the call-window prompt
-	// entirely when the human is the discarder.
-	if cs.Discarder == HumanSeat {
-		return ""
-	}
-	humanHand := m.game.Hand(HumanSeat)
-	canPon := game.CanPon(humanHand, cs.Discard)
-	canChi := len(game.CanChi(humanHand, cs.Discard, cs.Discarder, HumanSeat)) > 0
-	canKan := game.CanKan(humanHand, cs.Discard)
-
-	// Compute ron legality: the hand must form a yaku-bearing winning shape
-	// on `concealed + discard`, and the human must NOT be in permanent
-	// furiten. The furiten case gets a `(furiten)` suffix so the player
-	// understands why ron is unavailable; a no-yaku case just greys out.
-	canWin := m.humanWinsOn(cs.Discard)
-	furiten := m.game.IsFuriten(HumanSeat)
-	canRon := canWin && !furiten
-	furitenBlock := canWin && furiten
+	legal := m.game.LegalClaims(HumanSeat)
 
 	render := func(label string, active bool) string {
 		if active {
@@ -860,14 +623,14 @@ func (m Model) RenderCallFooter() string {
 		return greyedKeyStyle.Render(label)
 	}
 	ronLabel := "[R]on"
-	if furitenBlock {
+	if errors.Is(ronErr, game.ErrFuritenRon) {
 		ronLabel = "[R]on (furiten)"
 	}
 	parts := []string{
-		render("[P]on", canPon),
-		render("[C]hi", canChi),
-		render("[K]an", canKan),
-		render(ronLabel, canRon),
+		render("[P]on", legal.Pon),
+		render("[C]hi", len(legal.Chi) > 0),
+		render("[K]an", legal.Kan),
+		render(ronLabel, legal.Ron),
 		liveKeyStyle.Render("[Space] Pass"),
 	}
 	return strings.Join(parts, "  ")
@@ -889,10 +652,10 @@ func (m Model) View() tea.View {
 
 	var body string
 	switch {
-	case m.match != nil && m.match.IsFinished():
-		body = m.renderStandings()
 	case m.pendingTransition != nil:
 		body = m.renderTransitionAck()
+	case m.match != nil && m.match.IsFinished():
+		body = m.renderStandings()
 	default:
 		body = m.renderLayout()
 	}
@@ -1287,6 +1050,7 @@ func (m Model) renderPlayerPond() string {
 
 func (m Model) renderHand() string {
 	tiles := m.Hand()
+	drawn := m.drawnTileIndex()
 	cells := make([]string, 0, len(tiles)+1)
 	for i, t := range tiles {
 		tileLines := m.renderer.Tile(t)
@@ -1294,12 +1058,8 @@ func (m Model) renderHand() string {
 		if i == m.cursor {
 			tileBlock = focusedTileStyle.Render(tileBlock)
 		}
-		// In AwaitingDiscard{Human} with 14 tiles, the just-drawn 14th tile
-		// lives at index 13 and SHALL be visually separated from the sorted
-		// main hand by a one-tile-slot gap (game-loop spec, Human Hand
-		// Canonical Sort Invariant). The gap is rendered as Width() spaces
-		// per row, matching the renderer's tile cell count.
-		if i == 13 && m.shouldShowDrawnTileGap(len(tiles)) {
+		// A gap of one tile sets the drawn tile apart from the sorted hand.
+		if i == drawn {
 			cells = append(cells, m.handGap())
 		}
 		cells = append(cells, tileBlock)
@@ -1499,20 +1259,22 @@ func calledTileIndex(meld game.Meld) int {
 	return -1
 }
 
-// shouldShowDrawnTileGap reports whether the drawn-tile gap separator should
-// be inserted between indices 12 and 13 of the human's hand. The gap appears
-// only when the underlying state is AwaitingDiscard{Human} AND the hand has
-// 14 tiles (a draw has just landed and the player has not yet discarded).
-func (m Model) shouldShowDrawnTileGap(handLen int) bool {
-	if handLen != 14 || m.game == nil {
-		return false
+// drawnTileIndex returns the index of the tile that the human just drew, or -1
+// when there is none, such as after a pon or chi.
+func (m Model) drawnTileIndex() int {
+	if m.game == nil {
+		return -1
 	}
 	st, ok := m.game.State().(game.StateAwaitingDiscard)
-	return ok && st.Player == HumanSeat
+	if !ok || st.Player != HumanSeat || st.AfterCall ||
+		len(m.game.SeatHand(HumanSeat).Concealed) != 14 {
+		return -1
+	}
+	return len(m.game.Hand(HumanSeat)) - 1
 }
 
 // handGap returns a lipgloss block of Width()×Lines() whitespace, used as
-// the visual separator between the sorted main hand and the drawn 14th tile.
+// the visual separator between the sorted main hand and the drawn tile.
 func (m Model) handGap() string {
 	width, lines := m.renderer.Width(), m.renderer.Lines()
 	row := strings.Repeat(" ", width)
@@ -1532,7 +1294,6 @@ func (m Model) renderFooter() string {
 			return cf
 		}
 	}
-	kanLive := humanKanLegal(m)
 	keys := FooterKeys
 	sep := "  "
 	if m.tier() == TierFloor {
@@ -1542,11 +1303,7 @@ func (m Model) renderFooter() string {
 	parts := make([]string, 0, len(keys))
 	for _, b := range keys {
 		s := fmt.Sprintf("%s %s", b.Key, b.Label)
-		live := !b.Greyed
-		if b.Key == "K" {
-			live = kanLive
-		}
-		if live {
+		if m.isKeyLive(b.Key) {
 			s = liveKeyStyle.Render(s)
 		} else {
 			s = greyedKeyStyle.Render(s)
@@ -1556,8 +1313,6 @@ func (m Model) renderFooter() string {
 	footer := strings.Join(parts, sep)
 	if m.ackText != "" {
 		footer += "    " + cursorMarkStyle.Render("["+m.ackText+"]")
-	} else if m.ackKey != "" {
-		footer += "    " + cursorMarkStyle.Render(fmt.Sprintf("[ack: %s]", m.ackKey))
 	}
 	if badge := m.renderFuritenBadge(); badge != "" {
 		footer += "    " + badge
@@ -1583,14 +1338,10 @@ func (m Model) renderFuritenBadge() string {
 			return ""
 		}
 	case game.StateAwaitingDiscard:
-		if s.Player != HumanSeat {
+		if s.Player != HumanSeat || s.AfterCall {
 			return ""
 		}
 	default:
-		return ""
-	}
-	humanHand := m.game.Hand(HumanSeat)
-	if hand.Shanten(hand.Hand{Concealed: humanHand}) != 0 {
 		return ""
 	}
 	if !m.game.IsFuriten(HumanSeat) {

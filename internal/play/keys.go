@@ -1,29 +1,23 @@
 package play
 
-// KeyBinding pairs a human-readable key label with the action it triggers.
-// Greyed=true marks bindings that are accepted as input but have no real
-// effect in this change (no game state to mutate). The action footer renders
-// greyed bindings with reduced styling so the player can see what's bound
-// without being misled into thinking it works.
+// KeyBinding pairs a key with the label of the action it triggers.
 type KeyBinding struct {
-	Key    string
-	Label  string
-	Greyed bool
+	Key   string
+	Label string
 }
 
 // FooterKeys is the keymap rendered in the action footer at Default tier
-// and above, in display order. Movement and Quit are live; everything else
-// is bound but inert until the game-loop change adds real handlers.
+// and above, in display order. Keys that would do nothing now are greyed.
 var FooterKeys = []KeyBinding{
 	{Key: "←/→", Label: "Move"},
 	{Key: "1-9", Label: "Jump"},
-	{Key: "D", Label: "Discard", Greyed: true},
-	{Key: "R", Label: "Riichi", Greyed: true},
-	{Key: "T", Label: "Tsumo", Greyed: true},
-	{Key: "P", Label: "Pon", Greyed: true},
-	{Key: "C", Label: "Chi", Greyed: true},
-	{Key: "K", Label: "Kan", Greyed: true},
-	{Key: "Spc", Label: "Pass", Greyed: true},
+	{Key: "D", Label: "Discard"},
+	{Key: "R", Label: "Riichi"},
+	{Key: "T", Label: "Tsumo"},
+	{Key: "P", Label: "Pon"},
+	{Key: "C", Label: "Chi"},
+	{Key: "K", Label: "Kan"},
+	{Key: "Spc", Label: "Pass"},
 	{Key: "?", Label: "Peek"},
 	{Key: "Q", Label: "Quit"},
 }
@@ -33,10 +27,29 @@ var FooterKeys = []KeyBinding{
 // critical keys (Move/Jump arrows, Pon/Chi/Pass) are dropped — arrow keys
 // remain functional, the player just doesn't see them advertised.
 var floorFooterKeys = []KeyBinding{
-	{Key: "D", Label: "Disc", Greyed: true},
-	{Key: "R", Label: "Rii", Greyed: true},
-	{Key: "T", Label: "Tsu", Greyed: true},
-	{Key: "K", Label: "Kan", Greyed: true},
+	{Key: "D", Label: "Disc"},
+	{Key: "R", Label: "Rii"},
+	{Key: "T", Label: "Tsu"},
+	{Key: "K", Label: "Kan"},
 	{Key: "?", Label: "Peek"},
 	{Key: "Q", Label: "Quit"},
+}
+
+// isKeyLive reports whether the key does something while the action footer is
+// showing. Pon, chi, and pass only work in the call window, which has its own
+// footer.
+func (m Model) isKeyLive(key string) bool {
+	switch key {
+	case "D":
+		return m.isHumanDiscard()
+	case "R":
+		return m.game != nil && m.game.CanRiichi(HumanSeat)
+	case "T":
+		return m.game != nil && m.game.CheckTsumo(HumanSeat) == nil
+	case "K":
+		return humanKanLegal(m)
+	case "P", "C", "Spc":
+		return false
+	}
+	return true
 }
