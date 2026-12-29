@@ -301,10 +301,16 @@ func (m Model) isBotTurn() bool {
 		}
 		return true
 	case game.StateAwaitingClaims:
-		// In claims state, defer to the human only when they have a legal
-		// pon or chi to consider. Otherwise auto-tick: bots auto-pass in v1
-		// (real bot pon/chi/ron logic ships in add-smart-ai), and there's
-		// nothing for the human to decide.
+		// In claims state, defer to the human whenever they have any legal
+		// claim — ron, pon, chi, or daiminkan. Otherwise auto-tick: bots
+		// auto-pass in v1 (real bot pon/chi/ron logic ships in add-smart-ai),
+		// and there's nothing for the human to decide.
+		//
+		// Ron MUST be included here: if it were omitted, a winning discard
+		// the human can't also pon/chi (e.g. a non-kamicha discard, or a
+		// tanki/ryanmen wait) would auto-pass before the player could press
+		// R — and stepFromAwaitingClaims would arm temp-furiten, locking out
+		// later rons too. That made ron effectively impossible.
 		//
 		// You cannot claim your own discard — when the human is the
 		// discarder, no claim prompt should fire.
@@ -312,7 +318,13 @@ func (m Model) isBotTurn() bool {
 			return true
 		}
 		humanHand := m.game.Hand(HumanSeat)
+		if m.humanCanRon(s.Discard) {
+			return false
+		}
 		if game.CanPon(humanHand, s.Discard) {
+			return false
+		}
+		if game.CanKan(humanHand, s.Discard) {
 			return false
 		}
 		if len(game.CanChi(humanHand, s.Discard, s.Discarder, HumanSeat)) > 0 {
@@ -526,6 +538,35 @@ func (m Model) botContextForWin(seat game.Seat) calc.Context {
 		RoundWind: m.game.RoundWind(),
 		Dora:      m.game.DoraIndicators(),
 	}
+}
+
+// humanWinsOn reports whether the human's concealed hand forms a yaku-bearing
+// winning shape if completed by `discard` (ron). Furiten is NOT considered
+// here — see humanCanRon for the legality gate. Shared by isBotTurn and
+// RenderCallFooter so the call-window prompt and the bot-tick scheduler agree
+// on exactly when a human ron is on the table.
+func (m Model) humanWinsOn(discard tile.Tile) bool {
+	if m.game == nil {
+		return false
+	}
+	concealed := append([]tile.Tile{}, m.game.Hand(HumanSeat)...)
+	concealed = append(concealed, discard)
+	return calc.Analyze(hand.Hand{
+		Concealed: concealed,
+		Winning:   discard,
+		IsTsumo:   false,
+		Open:      m.game.IsHandOpen(HumanSeat),
+	}, calc.Context{
+		SeatWind:  m.game.SeatWindFor(HumanSeat),
+		RoundWind: m.game.RoundWind(),
+		Dora:      m.game.DoraIndicators(),
+	}) != nil
+}
+
+// humanCanRon reports whether the human may legally ron `discard`: a
+// yaku-bearing winning shape AND not in furiten.
+func (m Model) humanCanRon(discard tile.Tile) bool {
+	return m.humanWinsOn(discard) && !m.game.IsFuriten(HumanSeat)
 }
 
 func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
@@ -807,18 +848,7 @@ func (m Model) RenderCallFooter() string {
 	// on `concealed + discard`, and the human must NOT be in permanent
 	// furiten. The furiten case gets a `(furiten)` suffix so the player
 	// understands why ron is unavailable; a no-yaku case just greys out.
-	concealedPlusDiscard := append([]tile.Tile{}, humanHand...)
-	concealedPlusDiscard = append(concealedPlusDiscard, cs.Discard)
-	canWin := calc.Analyze(hand.Hand{
-		Concealed: concealedPlusDiscard,
-		Winning:   cs.Discard,
-		IsTsumo:   false,
-		Open:      m.game.IsHandOpen(HumanSeat),
-	}, calc.Context{
-		SeatWind:  m.game.SeatWindFor(HumanSeat),
-		RoundWind: m.game.RoundWind(),
-		Dora:      m.game.DoraIndicators(),
-	}) != nil
+	canWin := m.humanWinsOn(cs.Discard)
 	furiten := m.game.IsFuriten(HumanSeat)
 	canRon := canWin && !furiten
 	furitenBlock := canWin && furiten

@@ -543,6 +543,30 @@ func TestBotTickIsScheduledWhenHumanHasNoLegalClaim(t *testing.T) {
 	}
 }
 
+// TestBotTickIsNotScheduledWhenHumanCanRon is the regression guard for the
+// "human can never ron" bug. When a non-kamicha bot discards the human's
+// winning tile, the human can neither pon nor chi it — ron is their only
+// legal claim. If isBotTurn ignored ron (as it once did), a 250ms bot tick
+// would auto-pass before the player could press R, advancing the round and
+// arming temp-furiten. The call window MUST wait for the human instead.
+func TestBotTickIsNotScheduledWhenHumanCanRon(t *testing.T) {
+	g := game.New(7)
+	g.SetTestHand(game.SeatSouth, ronReadyHand()) // wins on 7s (tanyao)
+	// West is NOT South's kamicha (East is), so chi is illegal; the human
+	// holds no 7s so pon/kan are impossible. Ron is the only legal claim.
+	g.SetTestState(
+		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.S7}, Discarder: game.SeatWest},
+	)
+
+	m := NewWithGame(UnicodeRenderer{}, g)
+	if cmd := m.Init(); cmd != nil {
+		t.Error(
+			"Init() scheduled a bot tick while the human's only legal claim is ron; " +
+				"the call window must wait for the player to press R",
+		)
+	}
+}
+
 func TestBotTickAdvancesBotTurn(t *testing.T) {
 	g := game.New(7)
 	// State is already AwaitingDraw{East} at New; East is a bot.
