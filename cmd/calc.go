@@ -46,6 +46,9 @@ func init() {
 		StringSliceVar(&flagUradora, "uradora", nil, "Ura-dora indicator (repeatable; only counted with --riichi)")
 }
 
+// maxIndicators is the first dora indicator plus one for each of four kans.
+const maxIndicators = 5
+
 func runCalc(out io.Writer, handStr string) error {
 	tiles, err := tile.Parse(handStr)
 	if err != nil {
@@ -66,6 +69,14 @@ func runCalc(out io.Writer, handStr string) error {
 	ura, err := parseTileFlags(flagUradora, "--uradora")
 	if err != nil {
 		return err
+	}
+
+	if len(dora) > maxIndicators || len(ura) > maxIndicators {
+		return fmt.Errorf("--dora and --uradora: at most %d indicators each", maxIndicators)
+	}
+	all := handStr + strings.Join(flagDora, "") + strings.Join(flagUradora, "")
+	if _, err := tile.ParseTiles(all); err != nil {
+		return fmt.Errorf("hand and indicators: %w", err)
 	}
 
 	if len(tiles) == 13 {
@@ -101,18 +112,21 @@ func runCalc(out io.Writer, handStr string) error {
 
 func printTenpai(out io.Writer, tiles []tile.Tile) error {
 	h := hand.Hand{Concealed: tiles}
-	s := hand.Shanten(h)
-	m := hand.Machi(h)
-	fmt.Fprintf(out, "Shanten: %d\n", s)
-	if len(m) > 0 {
-		names := make([]string, len(m))
-		for i, id := range m {
-			names[i] = (tile.Tile{ID: id}).String()
-		}
-		fmt.Fprintf(out, "Machi: %s\n", strings.Join(names, ", "))
-	} else {
-		fmt.Fprintln(out, "Machi: (none)")
+	shanten := hand.Shanten(h)
+	fmt.Fprintf(out, "Shanten: %d\n", shanten)
+
+	var names []string
+	for _, id := range hand.Machi(h) {
+		names = append(names, tile.Tile{ID: id}.String())
 	}
+	machi := strings.Join(names, ", ")
+	if machi == "" {
+		machi = "(none)"
+		if shanten == 0 {
+			machi = "(none, the hand holds every copy of its wait)"
+		}
+	}
+	fmt.Fprintf(out, "Machi: %s\n", machi)
 	return nil
 }
 

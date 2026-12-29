@@ -167,3 +167,29 @@ func TestUsageErrorIsReportedOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestCalc_RejectsImpossibleIndicators(t *testing.T) {
+	const h = "234m234p234s33z111p"
+	five := strings.Fields(strings.Repeat("--dora 9s --dora 9m ", 2) + "--dora 8m")
+	if _, _, err := runWithArgs(t, append([]string{"calc", h}, five...)); err != nil {
+		t.Errorf("5 indicators: %v", err)
+	}
+	for name, flags := range map[string][]string{
+		"6 indicators":           append([]string{"--dora", "7m"}, five...),
+		"5 copies with the hand": {"--dora", "1p", "--uradora", "1p"},
+	} {
+		if _, _, err := runWithArgs(t, append([]string{"calc", h}, flags...)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func TestCalc_ExplainsAWaitThatTheHandUsesUp(t *testing.T) {
+	stdout, _, err := runWithArgs(t, []string{"calc", "1111m234p567p789s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Shanten: 0\nMachi: (none, the hand holds every copy of its wait)\n"; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+}
