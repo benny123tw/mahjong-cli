@@ -26,10 +26,11 @@ var (
 var playCmd = &cobra.Command{
 	Use:   "play",
 	Short: "Launch the riichi play screen (TUI)",
-	Long: `Launch an interactive bubbletea TUI for a riichi hand against three
-dummy bots. Use --seed to reproduce a specific game; without --seed the
+	Long: `Launch an interactive bubbletea TUI for a hanchan (East and South rounds)
+against three bots. Use --seed to reproduce a specific match; without --seed the
 program prints the OS-derived seed at startup so the run can be replayed.`,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		var renderer play.Renderer = play.UnicodeRenderer{}
 		if flagPlayASCII {
 			renderer = play.ASCIIRenderer{}
@@ -144,7 +145,7 @@ func setupDemoEnd(m *game.Match, kind string) error {
 		},
 		Han:   3,
 		Fu:    30,
-		Award: score.Award{Han: 3, Fu: 30, Base: 480, Total: 3900},
+		Award: score.Compute(3, 30, false, false, false),
 	}
 
 	switch kind {
@@ -168,7 +169,7 @@ func setupDemoEnd(m *game.Match, kind string) error {
 				},
 				Han:   4,
 				Fu:    20,
-				Award: score.Award{Han: 4, Fu: 20, Base: 640, Total: 5200},
+				Award: score.Compute(4, 20, false, true, false),
 			},
 		}})
 	case "chankan":
@@ -183,7 +184,7 @@ func setupDemoEnd(m *game.Match, kind string) error {
 				},
 				Han:   2,
 				Fu:    30,
-				Award: score.Award{Han: 2, Fu: 30, Base: 480, Total: 2000},
+				Award: score.Compute(2, 30, false, false, false),
 			},
 		}})
 	case "ryuukyoku":

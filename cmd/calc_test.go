@@ -111,3 +111,59 @@ func TestCalc_InvalidHand(t *testing.T) {
 		t.Errorf("error = %v, want it to mention 'parse hand'", err)
 	}
 }
+
+func TestCalc_NonWinningHandReportsItsDistance(t *testing.T) {
+	stdout, _, err := runWithArgs(t, []string{"calc", "123m456p789s111z23z"})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if want := "Shanten: 0\nHand is not a winning shape.\n"; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+}
+
+// TestReadmeCalcExamples runs every calc example of the README, so that the
+// documented commands keep working.
+func TestReadmeCalcExamples(t *testing.T) {
+	readme, err := os.ReadFile(filepath.Join("..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := 0
+	for line := range strings.Lines(string(readme)) {
+		command, comment, _ := strings.Cut(line, "#")
+		args := strings.Fields(command)
+		if len(args) < 3 || args[0] != "mahjong" || args[1] != "calc" {
+			continue
+		}
+		ran++
+		stdout, _, err := runWithArgs(t, args[1:])
+		if err != nil {
+			t.Errorf("%s: %v", command, err)
+			continue
+		}
+		want := "Points:"
+		if strings.Contains(comment, "13-tile") {
+			want = "Machi: 1p, 3z"
+		}
+		if !strings.Contains(stdout, want) {
+			t.Errorf("%s printed no %q:\n%s", command, want, stdout)
+		}
+	}
+	if ran == 0 {
+		t.Error("the README has no calc example")
+	}
+}
+
+func TestUsageErrorIsReportedOnce(t *testing.T) {
+	for _, args := range [][]string{{"calc", "123m"}, {"play", "extra"}} {
+		stdout, stderr, err := runWithArgs(t, args)
+		if err == nil {
+			t.Errorf("%v: no error", args)
+		}
+		// main prints the returned error.
+		if stdout+stderr != "" {
+			t.Errorf("%v: cobra also printed %q", args, stdout+stderr)
+		}
+	}
+}

@@ -26,9 +26,10 @@ var calcCmd = &cobra.Command{
 	Short: "Analyze a riichi hand from a tile string",
 	Long: `Analyze a 13- or 14-tile riichi hand string and report shanten/machi
 or yaku/fu/points. Tile codes: 1m..9m, 1p..9p, 1s..9s, 1z..7z (winds + dragons),
-0m/0p/0s for red fives. The last tile of a 14-tile string is treated as the
-winning tile.`,
-	Args: cobra.ExactArgs(1),
+0m/0p/0s for red fives. Tiles of one suit can share the letter: 234m is the same
+as 2m3m4m. The last tile of a 14-tile string is treated as the winning tile.`,
+	Example: "  mahjong calc 234m234p234s33z111p --tsumo",
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runCalc(cmd.OutOrStdout(), args[0])
 	},
@@ -86,11 +87,12 @@ func runCalc(out io.Writer, handStr string) error {
 	}
 	result := calc.Analyze(h, ctx)
 	if result == nil {
-		fmt.Fprintln(out, "Shanten: -1 (winning shape)")
 		if !hand.IsWinning(h) {
+			fmt.Fprintf(out, "Shanten: %d\n", hand.Shanten(h))
 			fmt.Fprintln(out, "Hand is not a winning shape.")
 			return nil
 		}
+		fmt.Fprintln(out, "Shanten: -1 (winning shape)")
 		fmt.Fprintln(out, "Yaku: (none — yakuless win is not allowed)")
 		return nil
 	}
