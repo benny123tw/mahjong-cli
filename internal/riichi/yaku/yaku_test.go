@@ -1010,3 +1010,26 @@ func TestDetectChuurenPoutouOnAnyWait(t *testing.T) {
 		})
 	}
 }
+
+func TestRyanpeikouNeedsTwoPairsOfSequences(t *testing.T) {
+	for notation, want := range map[string]bool{
+		"55p555666677775s":   true,  // one sequence four times
+		"112233m445566p7s7s": true,  // two sequences twice
+		"11222333m456p77s4m": false, // 123m twice, 234m, 456p
+	} {
+		t.Run(notation, func(t *testing.T) {
+			tiles, err := tile.Parse(notation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := hand.Hand{Concealed: tiles, Winning: tiles[13]}
+			got := false
+			for _, d := range hand.Decompose(h) {
+				got = got || haveYaku(Evaluate(d, h, Context{}), "Ryanpeikou")
+			}
+			if got != want {
+				t.Errorf("Ryanpeikou = %v, want %v", got, want)
+			}
+		})
+	}
+}

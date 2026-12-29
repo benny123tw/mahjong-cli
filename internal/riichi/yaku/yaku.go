@@ -555,25 +555,19 @@ func detectRyanpeikou(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 	if d.Form != hand.FormStandard || h.Open {
 		return nil
 	}
-	sets := d.Sets()
-	for _, m := range sets {
-		if m.Kind != hand.MeldSequence {
-			return nil
-		}
-	}
-	// Count sequence-base occurrences. Ryanpeikou requires exactly two distinct
-	// bases each appearing twice (two iipeikou shapes).
 	counts := map[uint8]int{}
-	for _, m := range sets {
-		counts[m.Base]++
-	}
-	if len(counts) != 2 {
-		return nil
-	}
-	for _, c := range counts {
-		if c != 2 {
-			return nil
+	for _, m := range d.Sets() {
+		if m.Kind == hand.MeldSequence {
+			counts[m.Base]++
 		}
+	}
+	// One sequence four times also makes two pairs of sequences.
+	pairs := 0
+	for _, c := range counts {
+		pairs += c / 2
+	}
+	if pairs < 2 {
+		return nil
 	}
 	return []Match{{Name: "Ryanpeikou", Han: 3}}
 }
