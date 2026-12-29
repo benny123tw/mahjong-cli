@@ -1,6 +1,7 @@
 package tile
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -105,9 +106,25 @@ func TestParse_RejectInvalidTokens(t *testing.T) {
 	}
 }
 
-func TestParse_RejectOddLength(t *testing.T) {
-	if _, err := Parse("1m2m3"); err == nil {
-		t.Error("Parse with odd length should fail")
+func TestParseTiles_DigitsShareTheSuitLetter(t *testing.T) {
+	compact, err := ParseTiles("123m406p99s17z")
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	spelled, err := ParseTiles("1m2m3m4p0p6p9s9s1z7z")
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if !slices.Equal(compact, spelled) {
+		t.Errorf("compact notation = %v, want %v", compact, spelled)
+	}
+}
+
+func TestParseTiles_RejectDigitsWithoutSuit(t *testing.T) {
+	for _, in := range []string{"1m2m3", "123", "mm", "12m m"} {
+		if got, err := ParseTiles(in); err == nil {
+			t.Errorf("ParseTiles(%q) = %v, want an error", in, got)
+		}
 	}
 }
 
