@@ -8,6 +8,8 @@
 
 repo 裡現在沒有 ADR 檔案。決策都寫在 12 份 `design.md` 裡，所以要先萃取，再刪除。
 
+這台電腦上的 Spectra app 和 `spectra` 指令已經移除。repo 裡的 `/spectra-*` skills 會呼叫這個指令，所以現在就不能用了。`CLAUDE.md` 卻還在叫 agent 使用它們，因此 PR B 不宜拖太久。
+
 ## 順序
 
 | 編號 | 內容 | 相依 | 可動的檔案 |
