@@ -981,3 +981,32 @@ func TestYaku_SanankouWithOtherMeldOpen(t *testing.T) {
 		t.Errorf("one of the three triplets is a pon: %+v", matches)
 	}
 }
+
+func TestDetectChuurenPoutouOnAnyWait(t *testing.T) {
+	tests := []struct {
+		tiles string
+		want  bool
+	}{
+		{"11123456789995m", true},  // nine-sided wait
+		{"11123455678999m", true},  // completed by a 9
+		{"11123456799998m", true},  // completed by the only 8
+		{"11122345679999m", false}, // no 8
+		{"1112345678999m5p", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.tiles, func(t *testing.T) {
+			tiles, err := tile.Parse(tc.tiles)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := hand.Hand{Concealed: tiles, Winning: tiles[len(tiles)-1]}
+			got := false
+			for _, d := range hand.Decompose(h) {
+				got = got || haveYaku(Evaluate(d, h, Context{}), "Chuuren poutou")
+			}
+			if got != tc.want {
+				t.Errorf("Chuuren poutou = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

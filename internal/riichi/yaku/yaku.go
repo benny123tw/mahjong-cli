@@ -817,39 +817,22 @@ func detectRyuuiisou(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 }
 
 func detectChuurenPoutou(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
-	if d.Form != hand.FormStandard {
-		return nil
-	}
-	if h.Open || len(h.CalledMelds) > 0 {
-		return nil
-	}
-	if len(h.Concealed) != 14 {
-		return nil
-	}
-	// All tiles must share a single numeric suit. Determine the suit from
-	// the first tile and bail on any honor or off-suit tile.
-	if h.Concealed[0].IsHonor() {
+	if d.Form != hand.FormStandard || h.Open || len(h.CalledMelds) > 0 {
 		return nil
 	}
 	suit := h.Concealed[0].Suit()
-	for _, t := range h.Concealed[1:] {
+	var spare [10]int // tiles of each rank beyond the 1112345678999 pattern
+	for rank := 1; rank <= 9; rank++ {
+		spare[rank] = -1
+	}
+	spare[1], spare[9] = -3, -3
+	for _, t := range h.Concealed {
 		if t.IsHonor() || t.Suit() != suit {
 			return nil
 		}
+		spare[t.Rank()]++
 	}
-	// Per-rank counts in the suit (ranks 1..9).
-	var counts [10]int
-	for _, t := range h.Concealed {
-		counts[t.Rank()]++
-	}
-	// Subtract one occurrence of the winning tile's rank to get the
-	// remaining 13 tiles. They must form 1-1-1-2-3-4-5-6-7-8-9-9-9.
-	if h.Winning.Suit() != suit {
-		return nil
-	}
-	counts[h.Winning.Rank()]--
-	want := [10]int{0, 3, 1, 1, 1, 1, 1, 1, 1, 3}
-	if counts != want {
+	if slices.Min(spare[:]) < 0 {
 		return nil
 	}
 	return []Match{{Name: "Chuuren poutou", Han: 13, IsYakuman: true}}
