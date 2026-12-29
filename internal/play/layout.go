@@ -35,10 +35,42 @@ type tierConfig struct {
 // tier in --ascii mode also raises the minimum width to 64 (handled by
 // minSize); tiers above Floor share width and height minimums across modes.
 var tiers = [4]tierConfig{
-	TierFloor:    {minWidth: 60, minHeight: 20, minHeightASCII: 24, tilesPerRow: 4, kami: 16, centre: 24, shimo: 16},
-	TierDefault:  {minWidth: 80, minHeight: 24, minHeightASCII: 24, tilesPerRow: 6, kami: 20, centre: 36, shimo: 20},
-	TierExpanded: {minWidth: 100, minHeight: 30, minHeightASCII: 30, tilesPerRow: 8, kami: 28, centre: 40, shimo: 28},
-	TierMax:      {minWidth: 120, minHeight: 36, minHeightASCII: 36, tilesPerRow: 10, kami: 32, centre: 48, shimo: 32},
+	TierFloor: {
+		minWidth:       60,
+		minHeight:      20,
+		minHeightASCII: 24,
+		tilesPerRow:    4,
+		kami:           16,
+		centre:         24,
+		shimo:          16,
+	},
+	TierDefault: {
+		minWidth:       80,
+		minHeight:      24,
+		minHeightASCII: 24,
+		tilesPerRow:    6,
+		kami:           20,
+		centre:         36,
+		shimo:          20,
+	},
+	TierExpanded: {
+		minWidth:       100,
+		minHeight:      30,
+		minHeightASCII: 30,
+		tilesPerRow:    8,
+		kami:           28,
+		centre:         40,
+		shimo:          28,
+	},
+	TierMax: {
+		minWidth:       120,
+		minHeight:      36,
+		minHeightASCII: 36,
+		tilesPerRow:    10,
+		kami:           32,
+		centre:         48,
+		shimo:          32,
+	},
 }
 
 // asciiFloorWidth is the width minimum for the Floor tier when --ascii is on.
