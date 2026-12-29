@@ -71,7 +71,7 @@ func (m Model) renderWinPanel(
 	rows = append(rows, "")
 	rows = append(rows, labelStyle.Render(formatYakuList(result)))
 	rows = append(rows, labelStyle.Render(formatTotals(result)))
-	rows = append(rows, labelStyle.Render(formatDeltasRow(
+	rows = append(rows, labelStyle.Render(m.deltasRow(
 		m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
 	)))
 	rows = append(rows, "", liveKeyStyle.Render(endPanelFooter))
@@ -93,7 +93,7 @@ func (m Model) renderRyuukyokuPanel(o game.OutcomeRyuukyoku) string {
 		rows = append(rows, row+"  "+labelStyle.Render(tag))
 	}
 	rows = append(rows, "")
-	rows = append(rows, labelStyle.Render(formatDeltasRow(
+	rows = append(rows, labelStyle.Render(m.deltasRow(
 		m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
 	)))
 	rows = append(rows, "", liveKeyStyle.Render(endPanelFooter))

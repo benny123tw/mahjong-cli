@@ -283,3 +283,22 @@ func TestPlayScreenFitsTheTerminal(t *testing.T) {
 		})
 	}
 }
+
+func TestEndPanelShowsEveryScoreOn80Columns(t *testing.T) {
+	gm := game.NewMatch(1)
+	g := gm.CurrentGame()
+	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
+	g.SetTestHand(game.SeatSouth, tiles(t, "19m19p19s12345677z"))
+	m := NewWithMatch(UnicodeRenderer{}, gm)
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = pressKey(t, updated.(Model), "t")
+	screen := m.View().Content
+	for line := range strings.Lines(screen) {
+		if w := lipgloss.Width(strings.TrimRight(line, "\n")); w > 80 {
+			t.Errorf("line is %d columns wide: %q", w, line)
+		}
+	}
+	if !strings.Contains(screen, "North -8000 (→17000)") {
+		t.Errorf("no score for North:\n%s", screen)
+	}
+}

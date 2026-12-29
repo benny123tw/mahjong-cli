@@ -726,7 +726,7 @@ func (m Model) renderTransitionAck() string {
 	rows := []string{
 		statusStyle.Render(header),
 		"",
-		labelStyle.Render(formatDeltasRow(tr.Deltas, tr.NewTotals)),
+		labelStyle.Render(m.deltasRow(tr.Deltas, tr.NewTotals)),
 		"",
 	}
 	if tr.Renchan {
@@ -803,7 +803,7 @@ func describeOutcome(o game.Outcome) string {
 	return "Hand complete"
 }
 
-func formatDeltasRow(deltas, totals [4]int) string {
+func (m Model) deltasRow(deltas, totals [4]int) string {
 	parts := make([]string, 0, 4)
 	for s := range game.Seat(4) {
 		sign := "+"
@@ -815,7 +815,10 @@ func formatDeltasRow(deltas, totals [4]int) string {
 			fmt.Sprintf("%s %s%d (→%d)", seatLabel(s), sign, deltas[s], totals[s]),
 		)
 	}
-	return strings.Join(parts, "   ")
+	return m.widestFit(
+		strings.Join(parts, "   "),
+		strings.Join(parts[:2], "   ")+"\n"+strings.Join(parts[2:], "   "),
+	)
 }
 
 func seatLabel(s game.Seat) string {
