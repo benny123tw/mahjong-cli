@@ -25,7 +25,8 @@ func Machi(h Hand) []uint8 {
 }
 
 // IsTenpai reports whether a 13-tile hand is one tile away from winning. A hand
-// that waits only on tiles of which it holds all four copies is not tenpai.
+// that waits only on tiles of which it holds all four copies is not tenpai,
+// although its shanten is 0.
 func (h Hand) IsTenpai() bool {
-	return Shanten(h) == 0 && len(Machi(h)) > 0
+	return len(Machi(h)) > 0
 }

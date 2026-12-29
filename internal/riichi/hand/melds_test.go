@@ -1,6 +1,7 @@
 package hand
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -61,31 +62,43 @@ func randomHand(r *rand.Rand) Hand {
 // zero exactly for hands that wait on a tile, and one tile exchange can lower
 // it by one but never by more.
 func TestShantenIsExactDistanceToTenpai(t *testing.T) {
-	r := rand.New(rand.NewPCG(1, 2))
-	for range 120 {
-		h := randomHand(r)
-		s := Shanten(h)
-		if waits := len(Machi(h)) > 0; waits != (s == 0) {
-			t.Fatalf("hand %v: shanten %d, machi %v", h.Sorted(), s, Machi(h))
-		}
-		if s == 0 {
+	for seed := range uint64(4) {
+		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
+			t.Parallel()
+			r := rand.New(rand.NewPCG(1, seed))
+			for range 30 {
+				checkShanten(t, randomHand(r))
+			}
+		})
+	}
+}
+
+func checkShanten(t *testing.T, h Hand) {
+	t.Helper()
+	s := Shanten(h)
+	if waits := len(Machi(h)) > 0; waits != (s == 0) {
+		t.Fatalf("hand %v: shanten %d, machi %v", h.Sorted(), s, Machi(h))
+	}
+	if s == 0 {
+		return
+	}
+	best := s
+	counts := h.Counts()
+	for i, discard := range h.Concealed {
+		if slices.Index(h.Concealed, discard) < i {
 			continue
 		}
-		best := s
-		counts := h.Counts()
-		for i := range h.Concealed {
-			for id := range uint8(tile.TileCount) {
-				if counts[id] == 4 || id == h.Concealed[i].ID {
-					continue
-				}
-				swapped := slices.Clone(h.Concealed)
-				swapped[i] = tile.Tile{ID: id}
-				best = min(best, Shanten(Hand{Concealed: swapped}))
+		for id := range uint8(tile.TileCount) {
+			if counts[id] == 4 || id == discard.ID {
+				continue
 			}
+			swapped := slices.Clone(h.Concealed)
+			swapped[i] = tile.Tile{ID: id}
+			best = min(best, Shanten(Hand{Concealed: swapped}))
 		}
-		if best != s-1 {
-			t.Fatalf("hand %v: shanten %d, best neighbor %d", h.Sorted(), s, best)
-		}
+	}
+	if best != s-1 {
+		t.Fatalf("hand %v: shanten %d, best neighbor %d", h.Sorted(), s, best)
 	}
 }
 

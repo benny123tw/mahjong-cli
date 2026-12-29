@@ -43,64 +43,65 @@ func shanten13(counts [tile.TileCount]int, declared int) int {
 
 // shantenStandard returns the distance to `need` sets plus a pair.
 func shantenStandard(counts [tile.TileCount]int, need int) int {
-	best := 2*need - blockValue(counts, 0, need)
+	best := 2*need - blockValue(&counts, 0, need)
 	for id := range uint8(tile.TileCount) {
 		if counts[id] >= 2 {
 			counts[id] -= 2
-			best = min(best, 2*need-1-blockValue(counts, 0, need))
+			best = min(best, 2*need-1-blockValue(&counts, 0, need))
 			counts[id] += 2
 		}
 	}
 	return best
 }
 
+// blocks lists the ways to use a tile together with equal or higher tiles, as
+// offsets from its ID. A set is worth 2 and a partial set is worth 1.
+var blocks = []struct {
+	value   int
+	offsets []uint8
+}{
+	{2, []uint8{0, 0, 0}},
+	{2, []uint8{0, 1, 2}},
+	{1, []uint8{0, 0}},
+	{1, []uint8{0, 1}},
+	{1, []uint8{0, 2}},
+}
+
 // blockValue returns the best value of at most `need` disjoint blocks taken
-// from counts. A set is worth 2 and a partial set (a pair or two tiles of a
-// sequence) is worth 1. The limit has to apply during the search: a hand can
-// hold more than four blocks, and dropping the extra ones afterwards can throw
-// away the reading that has the most complete sets.
-func blockValue(counts [tile.TileCount]int, start uint8, need int) int {
-	if need == 0 {
-		return 0
-	}
-	id := start
-	for id < tile.TileCount && counts[id] <= 0 {
+// from counts. The limit has to apply during the search: a hand can hold more
+// than four blocks, and dropping the extra ones afterwards can throw away the
+// reading that has the most complete sets.
+//
+// The search changes counts and restores them before it returns.
+func blockValue(counts *[tile.TileCount]int, id uint8, need int) int {
+	for id < tile.TileCount && counts[id] == 0 {
 		id++
 	}
-	if id == tile.TileCount {
+	if need == 0 || id == tile.TileCount {
 		return 0
 	}
-
 	best := 0
-	take := func(value int, ids ...uint8) {
-		rest := counts
-		for _, t := range ids {
-			rest[t]--
-			if rest[t] < 0 {
-				return
-			}
+	for _, b := range blocks {
+		if best == 2*need {
+			return best
 		}
-		if value > 0 {
-			best = max(best, value+blockValue(rest, id, need-1))
-		} else {
-			best = max(best, blockValue(rest, id, need))
+		reach := b.offsets[len(b.offsets)-1]
+		if reach > 0 && (id >= tile.EastWind || tile.Tile{ID: id}.Rank()+reach > 9) {
+			continue
 		}
-	}
-	take(2, id, id, id)
-	take(1, id, id)
-	take(0, id)
-	if canStartSequence(id) {
-		take(2, id, id+1, id+2)
-	}
-	if rank := (tile.Tile{ID: id}).Rank(); id < tile.EastWind {
-		if rank <= 8 {
-			take(1, id, id+1)
+		available := true
+		for _, o := range b.offsets {
+			counts[id+o]--
+			available = available && counts[id+o] >= 0
 		}
-		if rank <= 7 {
-			take(1, id, id+2)
+		if available {
+			best = max(best, b.value+blockValue(counts, id, need-1))
+		}
+		for _, o := range b.offsets {
+			counts[id+o]++
 		}
 	}
-	return best
+	return max(best, blockValue(counts, id+1, need))
 }
 
 func shantenChiitoitsu(counts [tile.TileCount]int) int {
