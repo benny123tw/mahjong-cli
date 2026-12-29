@@ -2,18 +2,21 @@ package hand
 
 import "github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 
-// Decompose returns every valid winning decomposition of the concealed
-// portion of h. It checks the three agari forms — standard (4 sets + 1 pair),
-// chiitoitsu (7 pairs), kokushi musou (13 unique yaochuhai with one pair) —
-// and accumulates results from all three.
+// Decompose returns every valid winning decomposition of h. It checks the
+// three agari forms — standard (4 sets + 1 pair), chiitoitsu (7 pairs), kokushi
+// musou (13 unique yaochuhai with one pair) — and accumulates results from all
+// three. Declared melds appear unchanged in every result and rule out the last
+// two forms.
 //
-// Decompose operates only on h.Concealed; melds are not modeled in v1.
 // For tenpai analysis use Shanten / Machi (see machi.go), not Decompose.
 func Decompose(h Hand) []Decomposition {
 	if len(h.Concealed) != 14 {
 		return nil
 	}
-	counts := h.Counts()
+	counts, declared := h.split()
+	if len(declared) > 0 {
+		return detectStandard(counts, declared)
+	}
 
 	var results []Decomposition
 	if d, ok := detectChiitoitsu(counts); ok {
@@ -22,7 +25,7 @@ func Decompose(h Hand) []Decomposition {
 	if d, ok := detectKokushi(counts); ok {
 		results = append(results, d)
 	}
-	results = append(results, detectStandard(counts)...)
+	results = append(results, detectStandard(counts, nil)...)
 	return results
 }
 
@@ -87,17 +90,17 @@ func detectKokushi(counts [tile.TileCount]int) (Decomposition, bool) {
 	}, true
 }
 
-func detectStandard(counts [tile.TileCount]int) []Decomposition {
+func detectStandard(counts [tile.TileCount]int, declared []Meld) []Decomposition {
 	var results []Decomposition
 	for pairID := range uint8(tile.TileCount) {
 		if counts[pairID] < 2 {
 			continue
 		}
 		counts[pairID] -= 2
-		acc := []Meld{{Kind: MeldPair, Base: pairID}}
-		for _, sets := range extractSets(counts, nil, 0, 4) {
+		for _, sets := range extractSets(counts, nil, 0, 4-len(declared)) {
 			full := make([]Meld, 0, 5)
-			full = append(full, acc...)
+			full = append(full, Meld{Kind: MeldPair, Base: pairID})
+			full = append(full, declared...)
 			full = append(full, sets...)
 			results = append(results, Decomposition{Form: FormStandard, Melds: full})
 		}

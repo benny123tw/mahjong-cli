@@ -1,138 +1,106 @@
 package hand
 
-import "github.com/benny123tw/mahjong-cli/internal/riichi/tile"
+import (
+	"math"
+
+	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
+)
 
 // Shanten returns the number of tile exchanges needed to reach tenpai for a
 // 13-tile hand. For a 14-tile winning hand it returns -1; for a 13-tile
 // tenpai hand it returns 0; otherwise it returns the minimum across the
 // three agari forms (standard, chiitoitsu, kokushi).
 func Shanten(h Hand) int {
-	if len(h.Concealed) == 14 {
+	counts, declared := h.split()
+	switch len(h.Concealed) {
+	case 13:
+		return shanten13(counts, len(declared))
+	case 14:
 		if IsWinning(h) {
 			return -1
 		}
-		best := 99
-		for i := range h.Concealed {
-			sub := make([]tile.Tile, 0, 13)
-			sub = append(sub, h.Concealed[:i]...)
-			sub = append(sub, h.Concealed[i+1:]...)
-			s := Shanten(Hand{Concealed: sub})
-			if s < best {
-				best = s
+		best := math.MaxInt
+		for id := range counts {
+			if counts[id] == 0 {
+				continue
 			}
+			counts[id]--
+			best = min(best, shanten13(counts, len(declared)))
+			counts[id]++
 		}
 		return best
 	}
-	if len(h.Concealed) != 13 {
-		return -2
-	}
-	counts := h.Counts()
-	return minInt(
-		shantenStandard(counts),
-		shantenChiitoitsu(counts),
-		shantenKokushi(counts),
-	)
+	return -2
 }
 
-func shantenStandard(counts [tile.TileCount]int) int {
-	best := 99
-
-	sets, partials := maxBlocks(counts, 0)
-	if sets+partials > 4 {
-		partials = 4 - sets
+func shanten13(counts [tile.TileCount]int, declared int) int {
+	best := shantenStandard(counts, 4-declared)
+	if declared == 0 {
+		best = min(best, shantenChiitoitsu(counts), shantenKokushi(counts))
 	}
-	s := 8 - 2*sets - partials
-	if s < best {
-		best = s
-	}
+	return best
+}
 
+// shantenStandard returns the distance to `need` sets plus a pair.
+func shantenStandard(counts [tile.TileCount]int, need int) int {
+	best := 2*need - blockValue(counts, 0, need)
 	for id := range uint8(tile.TileCount) {
 		if counts[id] >= 2 {
 			counts[id] -= 2
-			sets2, partials2 := maxBlocks(counts, 0)
-			if sets2+partials2 > 4 {
-				partials2 = 4 - sets2
-			}
-			s2 := 8 - 2*sets2 - partials2 - 1
-			if s2 < best {
-				best = s2
-			}
+			best = min(best, 2*need-1-blockValue(counts, 0, need))
 			counts[id] += 2
 		}
 	}
 	return best
 }
 
-// maxBlocks searches for the (sets, partials) pair maximizing 2*sets + partials
-// across all ways of decomposing counts into triplets, sequences, toitsu,
-// ryanmen/penchan partials, kanchan partials, and unused floaters.
-func maxBlocks(counts [tile.TileCount]int, start uint8) (int, int) {
-	idx := -1
-	for i := int(start); i < tile.TileCount; i++ {
-		if counts[i] > 0 {
-			idx = i
-			break
-		}
+// blockValue returns the best value of at most `need` disjoint blocks taken
+// from counts. A set is worth 2 and a partial set (a pair or two tiles of a
+// sequence) is worth 1. The limit has to apply during the search: a hand can
+// hold more than four blocks, and dropping the extra ones afterwards can throw
+// away the reading that has the most complete sets.
+func blockValue(counts [tile.TileCount]int, start uint8, need int) int {
+	if need == 0 {
+		return 0
 	}
-	if idx == -1 {
-		return 0, 0
+	id := start
+	for id < tile.TileCount && counts[id] <= 0 {
+		id++
 	}
-	id := uint8(idx)
-	bestSets, bestPartials := -1, -1
-	consider := func(s, p int) {
-		if bestSets < 0 || 2*s+p > 2*bestSets+bestPartials {
-			bestSets, bestPartials = s, p
-		}
+	if id == tile.TileCount {
+		return 0
 	}
 
-	if counts[id] >= 3 {
-		counts[id] -= 3
-		s, p := maxBlocks(counts, id)
-		consider(s+1, p)
-		counts[id] += 3
+	best := 0
+	take := func(value int, ids ...uint8) {
+		rest := counts
+		for _, t := range ids {
+			rest[t]--
+			if rest[t] < 0 {
+				return
+			}
+		}
+		if value > 0 {
+			best = max(best, value+blockValue(rest, id, need-1))
+		} else {
+			best = max(best, blockValue(rest, id, need))
+		}
 	}
-	if canStartSequence(id) && counts[id+1] > 0 && counts[id+2] > 0 {
-		counts[id]--
-		counts[id+1]--
-		counts[id+2]--
-		s, p := maxBlocks(counts, id)
-		consider(s+1, p)
-		counts[id]++
-		counts[id+1]++
-		counts[id+2]++
+	take(2, id, id, id)
+	take(1, id, id)
+	take(0, id)
+	if canStartSequence(id) {
+		take(2, id, id+1, id+2)
 	}
-	if counts[id] >= 2 {
-		counts[id] -= 2
-		s, p := maxBlocks(counts, id)
-		consider(s, p+1)
-		counts[id] += 2
+	if rank := (tile.Tile{ID: id}).Rank(); id < tile.EastWind {
+		if rank <= 8 {
+			take(1, id, id+1)
+		}
+		if rank <= 7 {
+			take(1, id, id+2)
+		}
 	}
-	if id < tile.EastWind && id+1 < tile.EastWind &&
-		(tile.Tile{ID: id}).Suit() == (tile.Tile{ID: id + 1}).Suit() &&
-		counts[id+1] > 0 {
-		counts[id]--
-		counts[id+1]--
-		s, p := maxBlocks(counts, id)
-		consider(s, p+1)
-		counts[id]++
-		counts[id+1]++
-	}
-	if id < tile.EastWind && id+2 < tile.EastWind &&
-		(tile.Tile{ID: id}).Suit() == (tile.Tile{ID: id + 2}).Suit() &&
-		counts[id+2] > 0 {
-		counts[id]--
-		counts[id+2]--
-		s, p := maxBlocks(counts, id)
-		consider(s, p+1)
-		counts[id]++
-		counts[id+2]++
-	}
-	counts[id]--
-	s, p := maxBlocks(counts, id)
-	consider(s, p)
-	counts[id]++
-
-	return bestSets, bestPartials
+	return best
 }
 
 func shantenChiitoitsu(counts [tile.TileCount]int) int {
@@ -169,14 +137,4 @@ func shantenKokushi(counts [tile.TileCount]int) int {
 		}
 	}
 	return 13 - distinct - hasPair
-}
-
-func minInt(xs ...int) int {
-	m := xs[0]
-	for _, x := range xs[1:] {
-		if x < m {
-			m = x
-		}
-	}
-	return m
 }

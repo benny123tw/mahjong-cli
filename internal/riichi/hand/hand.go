@@ -1,12 +1,9 @@
 // Package hand models a riichi mahjong hand and its winning-shape
 // decomposition.
 //
-// A Hand carries 13 or 14 concealed tiles plus contextual flags (open vs
-// concealed, win-type, the winning tile). For v1 the CLI surface only ever
-// produces fully-concealed hands; the Open flag exists so yaku tests can
-// exercise the open-hand han downgrades for honitsu / sanshoku / ittsuu /
-// iipeikou / pinfu without a meld model. A future change adds real meld
-// parsing alongside game-loop input.
+// A Hand carries 13 or 14 tiles plus contextual flags (open vs concealed,
+// win-type, the winning tile). Declared melds count as three tiles each and are
+// listed in CalledMelds, so the analysis functions never rearrange them.
 package hand
 
 import (
@@ -24,12 +21,10 @@ type Hand struct {
 	Winning   tile.Tile
 	IsTsumo   bool
 
-	// CalledMelds records the player's called/declared melds at agari time
-	// for kan-aware yaku (sankantsu, suukantsu, suuankou). The Concealed
-	// slice still represents the 14-tile decomposition view (kan's 4th
-	// tile is dropped — see Game.effectiveConcealed); CalledMelds carries
-	// the metadata that flattening loses. Zero value (nil) means a purely
-	// concealed hand and matches the pre-kan-yaku Hand semantics.
+	// CalledMelds lists the melds that the player has declared, including
+	// ankan. Concealed still holds three tiles for each of them (the 4th tile
+	// of a kan is dropped), so that yaku that look at every tile need no
+	// special case. Nil means that nothing has been declared.
 	CalledMelds []CalledMeld
 }
 
@@ -51,6 +46,44 @@ const (
 type CalledMeld struct {
 	Kind   CalledKind
 	BaseID uint8
+}
+
+// IsKan reports whether the meld is any of the three kinds of kan.
+func (c CalledMeld) IsKan() bool {
+	return c.Kind == CalledMinkan || c.Kind == CalledAnkan || c.Kind == CalledShouminkan
+}
+
+// calledTriplet returns the declared pon or kan of tile `id`.
+func (h Hand) calledTriplet(id uint8) (CalledMeld, bool) {
+	for _, c := range h.CalledMelds {
+		if c.BaseID == id && c.Kind != CalledChi {
+			return c, true
+		}
+	}
+	return CalledMeld{}, false
+}
+
+// IsKan reports whether the player declared a kan of tile `id`.
+func (h Hand) IsKan(id uint8) bool {
+	c, ok := h.calledTriplet(id)
+	return ok && c.IsKan()
+}
+
+// split separates the declared melds from the tiles that can still be
+// arranged freely, and returns the counts of the latter.
+func (h Hand) split() (counts [tile.TileCount]int, declared []Meld) {
+	counts = h.Counts()
+	for _, c := range h.CalledMelds {
+		m := Meld{Kind: MeldTriplet, Base: c.BaseID, Declared: true}
+		if c.Kind == CalledChi {
+			m.Kind = MeldSequence
+		}
+		for _, id := range m.Tiles() {
+			counts[id]--
+		}
+		declared = append(declared, m)
+	}
+	return counts, declared
 }
 
 func (h Hand) Sorted() []tile.Tile {
@@ -101,6 +134,10 @@ const (
 type Meld struct {
 	Kind MeldKind
 	Base uint8
+
+	// Declared marks a meld from Hand.CalledMelds. The winning tile is never
+	// part of a declared meld.
+	Declared bool
 }
 
 func (m Meld) Tiles() []uint8 {
@@ -140,6 +177,26 @@ func (d Decomposition) Sets() []Meld {
 		return nil
 	}
 	return d.Melds[1:]
+}
+
+// TripletConcealed reports whether triplet `m` of this decomposition counts as
+// concealed for fu and for sanankou and suuankou. An ankan is concealed. A
+// triplet that a ron completes is not, unless the winning tile can be read as
+// part of another set or of the pair.
+func (d Decomposition) TripletConcealed(m Meld, h Hand) bool {
+	if m.Declared {
+		c, ok := h.calledTriplet(m.Base)
+		return ok && c.Kind == CalledAnkan
+	}
+	if h.Open && len(h.CalledMelds) == 0 {
+		return false
+	}
+	if h.IsTsumo || h.Winning.ID != m.Base {
+		return true
+	}
+	return slices.ContainsFunc(d.Melds, func(other Meld) bool {
+		return other != m && !other.Declared && other.Contains(h.Winning.ID)
+	})
 }
 
 // CanonicalString is a stable lexicographic representation used for

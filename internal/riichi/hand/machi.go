@@ -16,7 +16,7 @@ func Machi(h Hand) []uint8 {
 		}
 		test := append([]tile.Tile(nil), h.Concealed...)
 		test = append(test, tile.Tile{ID: id})
-		if IsWinning(Hand{Concealed: test}) {
+		if IsWinning(Hand{Concealed: test, CalledMelds: h.CalledMelds}) {
 			winners = append(winners, id)
 		}
 	}
