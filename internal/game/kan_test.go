@@ -336,6 +336,7 @@ func TestRinshanTsumoSetsRinshanFlag(t *testing.T) {
 		Tiles:   []tile.Tile{{ID: tile.P5}, {ID: tile.P5}, {ID: tile.P5}, {ID: tile.P5}},
 	}}
 	g.lastDrawWasRinshan[SeatEast] = true
+	g.callsHappened = true
 	g.testSetState(StateAwaitingDiscard{Player: SeatEast})
 
 	_, err := g.Step(InputDeclareTsumo{})

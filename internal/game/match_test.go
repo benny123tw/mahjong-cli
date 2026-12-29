@@ -2,6 +2,8 @@ package game
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
@@ -233,5 +235,109 @@ func TestNewMatchWithOptionsAkadoraOffPropagatesToEveryHand(t *testing.T) {
 		if got := countRedTiles(m.CurrentGame()); got != 0 {
 			t.Errorf("hand %d red count = %d, want 0", i, got)
 		}
+	}
+}
+
+func total(m *Match) int {
+	sum := 1000 * m.RiichiSticks()
+	for _, points := range m.Scores() {
+		sum += points
+	}
+	return sum
+}
+
+func TestRiichiDepositIsPaidFromTheMatchScore(t *testing.T) {
+	ron := func(winner, loser Seat) Outcome {
+		return OutcomeRon{Winner: winner, Loser: loser, Result: mockResult(1000, 240)}
+	}
+	tests := []struct {
+		name    string
+		outcome Outcome
+		want    [numSeats]int
+		deltas  [4]int
+		sticks  int
+	}{
+		{
+			"another seat wins the stick", ron(SeatWest, SeatNorth),
+			[numSeats]int{25000, 24000, 27000, 24000},
+			[4]int{0, -1000, 2000, -1000},
+			0,
+		},
+		{
+			"the declarer wins it back", ron(SeatSouth, SeatNorth),
+			[numSeats]int{25000, 26000, 25000, 24000},
+			[4]int{0, 1000, 0, -1000},
+			0,
+		},
+		{
+			"ryuukyoku leaves it on the table",
+			OutcomeRyuukyoku{},
+			[numSeats]int{25000, 24000, 25000, 25000},
+			[4]int{0, -1000, 0, 0},
+			1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := NewMatch(42)
+			g := m.CurrentGame()
+			g.testSetHand(SeatSouth, append(tenpaiHandReady(), tile.Tile{ID: tile.EastWind}))
+			g.testSetState(StateAwaitingDiscard{Player: SeatSouth})
+			mustStep(t, g, InputDiscard{Index: 13, Riichi: true})
+			if got := total(m); got != 100000 {
+				t.Errorf("points on the table after the deposit = %d, want 100000", got)
+			}
+
+			tr, err := m.AdvanceFromOutcome(tc.outcome)
+			if err != nil {
+				t.Fatalf("AdvanceFromOutcome: %v", err)
+			}
+			if m.Scores() != tc.want || tr.Deltas != tc.deltas || m.RiichiSticks() != tc.sticks {
+				t.Errorf(
+					"scores %v deltas %v sticks %d, want %v %v %d",
+					m.Scores(), tr.Deltas, m.RiichiSticks(), tc.want, tc.deltas, tc.sticks,
+				)
+			}
+			if got := total(m); got != 100000 {
+				t.Errorf("points on the table = %d, want 100000", got)
+			}
+		})
+	}
+}
+
+func TestScoresCarryIntoTheNextHand(t *testing.T) {
+	m := NewMatch(42)
+	m.SetTestScore(SeatNorth, 1500)
+	if _, err := m.AdvanceFromOutcome(OutcomeRon{
+		Winner: SeatWest, Loser: SeatNorth, Result: mockResult(1000, 240),
+	}); err != nil {
+		t.Fatalf("AdvanceFromOutcome: %v", err)
+	}
+	if got := m.CurrentGame().Score(SeatNorth); got != 500 {
+		t.Errorf("North starts the next hand with %d points, want 500", got)
+	}
+}
+
+func TestRenchanDealsANewWall(t *testing.T) {
+	deals := func() (first, second []string) {
+		m := NewMatch(42)
+		first = m.CurrentGame().EventLog()
+		if _, err := m.AdvanceFromOutcome(OutcomeRyuukyoku{
+			TenpaiPlayers: []Seat{SeatEast},
+		}); err != nil {
+			t.Fatalf("AdvanceFromOutcome: %v", err)
+		}
+		g := m.CurrentGame()
+		if m.HandIndex() != 0 || m.Honba() != 1 {
+			t.Fatalf("hand %d honba %d, want a renchan", m.HandIndex(), m.Honba())
+		}
+		return first, append(g.EventLog(), fmt.Sprint(g.Hand(SeatEast)))
+	}
+	first, second := deals()
+	if first[0] == second[0] {
+		t.Errorf("the repeated hand has the same deal: %s", first[0])
+	}
+	if _, again := deals(); !slices.Equal(second, again) {
+		t.Errorf("the same match seed gave two different second hands")
 	}
 }

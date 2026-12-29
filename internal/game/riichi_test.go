@@ -258,25 +258,19 @@ func TestIppatsuClosesOnAnyCall(t *testing.T) {
 	}
 }
 
-func TestDoubleRiichiNotSetAfterPriorDiscards(t *testing.T) {
+func TestDoubleRiichiNotSetAfterOwnDiscard(t *testing.T) {
 	g := New(7)
-	// Drive East through one normal discard cycle first.
-	mustStep(t, g, InputDraw{})
-	mustStep(t, g, InputDiscard{Index: 0})
-	mustStep(t, g, InputResolveClaims{Claims: nil})
-	// Now South is up. Plant tenpai for riichi declaration.
-	tenpai := append([]tile.Tile(nil), tenpaiHandReady()...)
-	tenpai = append(tenpai, tile.Tile{ID: tile.M5})
-	g.testSetHand(HumanSeat, tenpai)
+	g.testSetHand(HumanSeat, append(tenpaiHandReady(), tile.Tile{ID: tile.M5}))
+	g.SetTestPond(HumanSeat, []tile.Tile{{ID: tile.EastWind}})
 	g.testSetState(StateAwaitingDiscard{Player: HumanSeat})
 
 	if _, err := g.Step(InputDiscard{Index: 13, Riichi: true}); err != nil {
-		t.Fatalf("south riichi declaration failed: %v", err)
+		t.Fatalf("riichi declaration failed: %v", err)
 	}
 	if g.doubleRiichi[HumanSeat] {
-		t.Errorf("doubleRiichi[Human] = true after a prior East discard, want false")
+		t.Error("doubleRiichi[Human] = true on the seat's second turn, want false")
 	}
 	if !g.riichiDeclared[HumanSeat] {
-		t.Errorf("riichiDeclared[Human] = false, want true (regular riichi should still succeed)")
+		t.Error("riichiDeclared[Human] = false, want true")
 	}
 }

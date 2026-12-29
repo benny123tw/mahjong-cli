@@ -127,13 +127,7 @@ func countDoraHan(h hand.Hand, ctx Context) int {
 		indicators = slices.Concat(ctx.Dora, ctx.Uradora)
 	}
 
-	counts := h.Counts()
-	for _, c := range h.CalledMelds {
-		if c.IsKan() {
-			counts[c.BaseID]++ // Concealed leaves out the 4th tile.
-		}
-	}
-
+	counts := h.Held()
 	dora := 0
 	for _, t := range h.Concealed {
 		if t.Red {

@@ -22,7 +22,8 @@ type MatchOutcome struct {
 }
 
 // TransitionResult is the per-hand summary returned by AdvanceFromOutcome
-// for the TUI's end-of-hand acknowledgement panel.
+// for the TUI's end-of-hand acknowledgement panel. Deltas includes the riichi
+// deposits of the hand.
 type TransitionResult struct {
 	Deltas       [4]int
 	NewTotals    [4]int
@@ -42,19 +43,21 @@ type MatchOptions struct {
 
 // Match owns hanchan-level state across multiple per-hand Games. The
 // per-hand Game (CurrentGame()) is rebuilt by AdvanceFromOutcome on each
-// transition, with seat winds rotated dealer-relative and per-hand seed
-// derived from the base match seed plus hand index.
+// transition, with seat winds rotated dealer-relative. Points and riichi
+// sticks live in the current Game, which takes them over from the last one.
 type Match struct {
-	scores       [numSeats]int
-	dealer       Seat
-	roundWind    uint8
-	handIndex    int
-	honba        int
-	riichiSticks int
-	seed         int64
-	opts         MatchOptions
-	currentGame  *Game
-	outcome      *MatchOutcome
+	dealer      Seat
+	roundWind   uint8
+	handIndex   int
+	honba       int
+	seed        int64
+	opts        MatchOptions
+	currentGame *Game
+	outcome     *MatchOutcome
+
+	// handsPlayed counts finished hands, including the repeats of a renchan
+	// that handIndex does not count. It gives every deal its own seed.
+	handsPlayed int
 }
 
 // NewMatch starts a fresh hanchan with akadora enabled (modern default):
@@ -75,20 +78,27 @@ func NewMatchWithOptions(seed int64, opts MatchOptions) *Match {
 		seed:      seed,
 		opts:      opts,
 	}
-	for s := range Seat(numSeats) {
-		m.scores[s] = 25000
-	}
-	m.currentGame = NewWithDealerOptions(
-		seed,
-		SeatEast,
-		tile.EastWind,
-		GameOptions(opts),
-	)
+	m.deal()
 	return m
 }
 
-// Scores returns a defensive copy of per-seat point totals.
-func (m *Match) Scores() [numSeats]int { return m.scores }
+// deal starts the next hand. Points and riichi sticks carry over.
+func (m *Match) deal() {
+	g := NewWithDealerOptions(
+		m.seed+int64(m.handsPlayed),
+		m.dealer,
+		m.roundWind,
+		GameOptions(m.opts),
+	)
+	if last := m.currentGame; last != nil {
+		g.scores, g.riichiSticks = last.scores, last.riichiSticks
+	}
+	m.currentGame = g
+}
+
+// Scores returns the per-seat point totals, after the riichi deposits of the
+// current hand.
+func (m *Match) Scores() [numSeats]int { return m.currentGame.scores }
 
 // Dealer returns the seat with East-wind for the current hand.
 func (m *Match) Dealer() Seat { return m.dealer }
@@ -103,9 +113,9 @@ func (m *Match) HandIndex() int { return m.handIndex }
 // Honba returns the consecutive renchan counter for this hand index.
 func (m *Match) Honba() int { return m.honba }
 
-// RiichiSticks returns the pooled stick count (1000 per stick). Swept by
-// the next agari winner.
-func (m *Match) RiichiSticks() int { return m.riichiSticks }
+// RiichiSticks returns the number of 1000-point sticks on the table. The next
+// agari winner takes them.
+func (m *Match) RiichiSticks() int { return m.currentGame.riichiSticks }
 
 // CurrentGame returns the per-hand state machine. After IsFinished returns
 // true, this points at the just-finished hand for inspection.
@@ -130,10 +140,10 @@ func (m *Match) HandLabel() string {
 // SetTestScore overrides a seat's score directly. Test-only — used by
 // match_test.go fixtures that need a near-tobi score without driving a
 // full hand.
-func (m *Match) SetTestScore(s Seat, points int) { m.scores[s] = points }
+func (m *Match) SetTestScore(s Seat, points int) { m.currentGame.scores[s] = points }
 
 // SetTestRiichiSticks overrides the pooled-stick count. Test-only.
-func (m *Match) SetTestRiichiSticks(n int) { m.riichiSticks = n }
+func (m *Match) SetTestRiichiSticks(n int) { m.currentGame.riichiSticks = n }
 
 // SetTestHandIndex jumps the match to a specific hand index for test setup.
 // The dealer and round wind are recomputed (dealer = (handIndex % 4) East,
@@ -146,12 +156,8 @@ func (m *Match) SetTestHandIndex(idx int) {
 	} else {
 		m.roundWind = tile.SouthWind
 	}
-	m.currentGame = NewWithDealerOptions(
-		m.seed+int64(idx),
-		m.dealer,
-		m.roundWind,
-		GameOptions(m.opts),
-	)
+	m.handsPlayed = idx
+	m.deal()
 }
 
 // SetTestHonba overrides the honba counter for fixture setup.
@@ -166,37 +172,26 @@ func (m *Match) AdvanceFromOutcome(o Outcome) (TransitionResult, error) {
 		return TransitionResult{}, ErrMatchAlreadyFinished
 	}
 
-	// Pool this hand's riichi deposits BEFORE payouts so the winner sweeps
-	// every stick on the table — including their own, if they declared
-	// and won. The per-hand Game already deducted 1000 from each declarer
-	// at declaration time; here we tally the sticks themselves.
-	if m.currentGame != nil {
-		for s := range Seat(numSeats) {
-			if m.currentGame.riichiDeclared[s] {
-				m.riichiSticks++
-			}
-		}
-	}
-
-	ctx := PayoutContext{Dealer: m.dealer, Honba: m.honba, RiichiSticks: m.riichiSticks}
-	deltas := ComputePayouts(o, ctx)
+	g := m.currentGame
+	deltas := ComputePayouts(o, PayoutContext{
+		Dealer: m.dealer, Honba: m.honba, RiichiSticks: g.riichiSticks,
+	})
 	for s := range Seat(numSeats) {
-		m.scores[s] += deltas[s]
+		g.scores[s] += deltas[s]
+		if g.riichiDeclared[s] {
+			deltas[s] -= 1000 // the hand already took this deposit from the score
+		}
 	}
 
 	// Agari sweeps the pool; ryuukyoku leaves it for the next agari winner.
 	switch o.(type) {
 	case OutcomeRon, OutcomeTsumo:
-		m.riichiSticks = 0
+		g.riichiSticks = 0
 	}
 
 	renchan := m.isRenchan(o)
 
-	tr := TransitionResult{
-		Deltas:  deltas,
-		Renchan: renchan,
-	}
-
+	m.handsPlayed++
 	if renchan {
 		m.honba++
 	} else {
@@ -208,39 +203,22 @@ func (m *Match) AdvanceFromOutcome(o Outcome) (TransitionResult, error) {
 		}
 	}
 
-	// Tobi check: any seat below 0 ends the match immediately.
-	for s := range Seat(numSeats) {
-		if m.scores[s] < 0 {
-			m.outcome = &MatchOutcome{Reason: "tobi", BustSeat: s}
-			tr.MatchOutcome = m.outcome
-			tr.NewTotals = m.scores
-			tr.NewHandIndex = m.handIndex
-			tr.NewHonba = m.honba
-			return tr, nil
-		}
-	}
-
-	// Hanchan completion: handIndex past South 4 with no renchan.
-	if m.handIndex >= hanchanLength {
+	// A seat below 0 ends the match at once, before the last hand is counted.
+	if s := slices.IndexFunc(g.scores[:], func(p int) bool { return p < 0 }); s >= 0 {
+		m.outcome = &MatchOutcome{Reason: "tobi", BustSeat: Seat(s)}
+	} else if m.handIndex >= hanchanLength {
 		m.outcome = &MatchOutcome{Reason: "hanchan-complete"}
-		tr.MatchOutcome = m.outcome
-		tr.NewTotals = m.scores
-		tr.NewHandIndex = m.handIndex
-		tr.NewHonba = m.honba
-		return tr, nil
+	} else {
+		m.deal()
 	}
-
-	// Build the next hand's Game.
-	m.currentGame = NewWithDealerOptions(
-		m.seed+int64(m.handIndex),
-		m.dealer,
-		m.roundWind,
-		GameOptions(m.opts),
-	)
-	tr.NewTotals = m.scores
-	tr.NewHandIndex = m.handIndex
-	tr.NewHonba = m.honba
-	return tr, nil
+	return TransitionResult{
+		Deltas:       deltas,
+		NewTotals:    m.Scores(),
+		Renchan:      renchan,
+		NewHandIndex: m.handIndex,
+		NewHonba:     m.honba,
+		MatchOutcome: m.outcome,
+	}, nil
 }
 
 // isRenchan returns true when the outcome implies the dealer keeps the

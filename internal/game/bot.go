@@ -208,7 +208,7 @@ func (b *Bot) ShouldRiichi(
 		postDiscard = postDiscard[:0]
 		postDiscard = append(postDiscard, tiles[:idx]...)
 		postDiscard = append(postDiscard, tiles[idx+1:]...)
-		if hand.Shanten(hand.Hand{Concealed: postDiscard}) == 0 {
+		if (hand.Hand{Concealed: postDiscard}).IsTenpai() {
 			return true, idx
 		}
 	}

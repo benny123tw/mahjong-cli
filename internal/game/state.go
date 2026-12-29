@@ -32,8 +32,8 @@ func (s Seat) SeatWind() uint8 {
 // physical seating, but clockwise in turn order: E → S → W → N → E).
 func (s Seat) Next() Seat { return (s + 1) % numSeats }
 
-// Kamicha returns the seat to this seat's left (the one whose turn would
-// naturally come next). In riichi only the kamicha can be chi'd.
+// Kamicha returns the seat to this seat's left, which plays just before it. A
+// chi may only take the kamicha's discard.
 func (s Seat) Kamicha() Seat { return (s + numSeats - 1) % numSeats }
 
 // State is the union of game-loop states. Concrete types embed it via the
@@ -43,9 +43,13 @@ type State interface{ isState() }
 // StateAwaitingDraw — Player is about to draw a tile from the live wall.
 type StateAwaitingDraw struct{ Player Seat }
 
-// StateAwaitingDiscard — Player has just drawn (hand size 14) and must
-// discard, or declare tsumo / riichi.
-type StateAwaitingDiscard struct{ Player Seat }
+// StateAwaitingDiscard — Player must discard. After a draw, Player may also
+// declare tsumo, riichi, or a kan. After a pon or chi (AfterCall), Player has
+// drawn nothing and may only discard.
+type StateAwaitingDiscard struct {
+	Player    Seat
+	AfterCall bool
+}
 
 // StateAwaitingClaims — Discarder just discarded `Discard`. Other players
 // have a claim window. The state resolves to either AwaitingDiscard

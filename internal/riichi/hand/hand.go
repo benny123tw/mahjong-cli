@@ -103,6 +103,18 @@ func (h Hand) Counts() [tile.TileCount]int {
 	return c
 }
 
+// Held counts every tile that the player owns. Unlike Counts, it includes the
+// fourth tile of each kan.
+func (h Hand) Held() [tile.TileCount]int {
+	c := h.Counts()
+	for _, m := range h.CalledMelds {
+		if m.IsKan() {
+			c[m.BaseID]++
+		}
+	}
+	return c
+}
+
 type AgariForm uint8
 
 const (
