@@ -10,6 +10,7 @@ import (
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
+	"github.com/benny123tw/mahjong-cli/internal/riichi/score"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 )
 
@@ -211,29 +212,33 @@ func (m Model) renderSeatHand(tiles []tile.Tile, winTile *tile.Tile) string {
 	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
 }
 
-// formatYakuList builds the compact `Yaku: <name1> <han1> · <name2> <han2>`
-// line for the win panel. Returns `Yaku: (none)` only when the result has
-// no yaku matches, which is unreachable for a winning hand under riichi
-// rules but kept defensively.
-func formatYakuList(result *calc.Result) string {
-	if result == nil || len(result.YakuMatches) == 0 {
+// formatYakuList lists the yaku, the dora, and their han. A yakuman has a fixed
+// value, so its han are left out.
+func formatYakuList(r *calc.Result) string {
+	if r == nil || len(r.YakuMatches) == 0 {
 		return "Yaku: (none)"
 	}
-	parts := make([]string, 0, len(result.YakuMatches))
-	for _, y := range result.YakuMatches {
-		parts = append(parts, fmt.Sprintf("%s %d", y.Name, y.Han))
+	var parts []string
+	for _, y := range r.YakuMatches {
+		if r.Award.Tier == score.TierYakuman {
+			parts = append(parts, y.Name)
+		} else {
+			parts = append(parts, fmt.Sprintf("%s %d", y.Name, y.Han))
+		}
+	}
+	if r.DoraHan > 0 {
+		parts = append(parts, fmt.Sprintf("Dora %d", r.DoraHan))
 	}
 	return "Yaku: " + strings.Join(parts, " · ")
 }
 
-// formatTotals renders the `Han N · Fu M · Base K` line. Yakuman hands
-// have han=0 in `Result.Han` (the tier indicates yakuman); the renderer
-// still shows `Han 0` faithfully because the yaku list above carries the
-// yakuman name (e.g., `Suuankou yakuman`).
-func formatTotals(result *calc.Result) string {
-	if result == nil {
+// formatTotals renders the numbers that lead to the points.
+func formatTotals(r *calc.Result) string {
+	switch {
+	case r == nil:
 		return "Han 0 · Fu 0 · Base 0"
+	case r.Award.Tier == score.TierYakuman:
+		return fmt.Sprintf("Yakuman · Base %d", r.Award.Base)
 	}
-	return fmt.Sprintf("Han %d · Fu %d · Base %d",
-		result.Han, result.Fu, result.Award.Base)
+	return fmt.Sprintf("Han %d · Fu %d · Base %d", r.Han, r.Fu, r.Award.Base)
 }

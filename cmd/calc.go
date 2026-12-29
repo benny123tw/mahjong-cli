@@ -9,6 +9,7 @@ import (
 
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/hand"
+	"github.com/benny123tw/mahjong-cli/internal/riichi/score"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 )
 
@@ -132,17 +133,25 @@ func printTenpai(out io.Writer, tiles []tile.Tile) error {
 
 func printResult(out io.Writer, r *calc.Result) error {
 	fmt.Fprintln(out, "Shanten: -1 (winning)")
-	yakuList := make([]string, 0, len(r.YakuMatches)+1)
+	yakuman := r.Award.Tier == score.TierYakuman
+	var yakuList []string
 	for _, m := range r.YakuMatches {
-		yakuList = append(yakuList, fmt.Sprintf("%s (%d)", m.Name, m.Han))
+		name := m.Name
+		if !yakuman {
+			name += fmt.Sprintf(" (%d)", m.Han)
+		}
+		yakuList = append(yakuList, name)
 	}
 	if r.DoraHan > 0 {
 		yakuList = append(yakuList, fmt.Sprintf("Dora (%d)", r.DoraHan))
 	}
 	fmt.Fprintf(out, "Yaku: %s\n", strings.Join(yakuList, ", "))
-	fmt.Fprintf(out, "Fu: %d\n", r.Fu)
-	fmt.Fprintf(out, "Han: %d  Fu: %d  Points: %d (%s)\n",
-		r.Han, r.Fu, r.Award.Total, r.Award.Breakdown)
+	total := "Yakuman"
+	if !yakuman {
+		fmt.Fprintf(out, "Fu: %d\n", r.Fu)
+		total = fmt.Sprintf("Han: %d  Fu: %d", r.Han, r.Fu)
+	}
+	fmt.Fprintf(out, "%s  Points: %d (%s)\n", total, r.Award.Total, r.Award.Breakdown)
 	return nil
 }
 

@@ -193,3 +193,17 @@ func TestCalc_ExplainsAWaitThatTheHandUsesUp(t *testing.T) {
 		t.Errorf("stdout = %q, want %q", stdout, want)
 	}
 }
+
+func TestCalc_YakumanShowsNoHanTotal(t *testing.T) {
+	stdout, _, err := runWithArgs(t, []string{
+		"calc", "19m19p19s1234567z1z", "--riichi", "--dora", "9m",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Shanten: -1 (winning)\nYaku: Kokushi musou\n" +
+		"Yakuman  Points: 32000 (non-dealer ron: 32000)\n"
+	if stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+}

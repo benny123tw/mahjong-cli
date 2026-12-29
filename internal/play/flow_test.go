@@ -10,7 +10,10 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
+	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
+	"github.com/benny123tw/mahjong-cli/internal/riichi/score"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
+	"github.com/benny123tw/mahjong-cli/internal/riichi/yaku"
 )
 
 const (
@@ -437,4 +440,24 @@ func TestRevealPanelShowsTheWinningTile(t *testing.T) {
 			t.Errorf("West's row does not show three 9s:\n%s", west)
 		}
 	})
+}
+
+func TestWinPanelListsEverythingThatScores(t *testing.T) {
+	normal := &calc.Result{
+		YakuMatches: []yaku.Match{{Name: "Riichi", Han: 1}},
+		DoraHan:     2, Han: 3, Fu: 40,
+		Award: score.Compute(3, 40, false, false, false),
+	}
+	if got, want := formatYakuList(normal), "Yaku: Riichi 1 · Dora 2"; got != want {
+		t.Errorf("yaku = %q, want %q", got, want)
+	}
+	yakuman := &calc.Result{
+		YakuMatches: []yaku.Match{{Name: "Suuankou", Han: 13, IsYakuman: true}},
+		Han:         13, Fu: 60,
+		Award: score.Compute(13, 60, false, false, true),
+	}
+	got := formatYakuList(yakuman) + " / " + formatTotals(yakuman)
+	if want := "Yaku: Suuankou / Yakuman · Base 8000"; got != want {
+		t.Errorf("yakuman = %q, want %q", got, want)
+	}
 }

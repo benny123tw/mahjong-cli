@@ -74,7 +74,10 @@ func Analyze(h hand.Hand, ctx Context) *Result {
 			continue
 		}
 
-		doraHan := countDoraHan(h, ctx)
+		doraHan := 0
+		if !isYakuman {
+			doraHan = countDoraHan(h, ctx)
+		}
 		totalHan := han + doraHan
 
 		isPinfu := false
