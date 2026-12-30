@@ -9,6 +9,7 @@ import (
 
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/hand"
+	"github.com/benny123tw/mahjong-cli/internal/riichi/score"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 )
 
@@ -26,9 +27,10 @@ var calcCmd = &cobra.Command{
 	Short: "Analyze a riichi hand from a tile string",
 	Long: `Analyze a 13- or 14-tile riichi hand string and report shanten/machi
 or yaku/fu/points. Tile codes: 1m..9m, 1p..9p, 1s..9s, 1z..7z (winds + dragons),
-0m/0p/0s for red fives. The last tile of a 14-tile string is treated as the
-winning tile.`,
-	Args: cobra.ExactArgs(1),
+0m/0p/0s for red fives. Tiles of one suit can share the letter: 234m is the same
+as 2m3m4m. The last tile of a 14-tile string is treated as the winning tile.`,
+	Example: "  mahjong calc 234m234p234s33z111p --tsumo",
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runCalc(cmd.OutOrStdout(), args[0])
 	},
@@ -44,6 +46,9 @@ func init() {
 	calcCmd.Flags().
 		StringSliceVar(&flagUradora, "uradora", nil, "Ura-dora indicator (repeatable; only counted with --riichi)")
 }
+
+// maxIndicators is the first dora indicator plus one for each of four kans.
+const maxIndicators = 5
 
 func runCalc(out io.Writer, handStr string) error {
 	tiles, err := tile.Parse(handStr)
@@ -67,6 +72,14 @@ func runCalc(out io.Writer, handStr string) error {
 		return err
 	}
 
+	if len(dora) > maxIndicators || len(ura) > maxIndicators {
+		return fmt.Errorf("--dora and --uradora: at most %d indicators each", maxIndicators)
+	}
+	all := handStr + strings.Join(flagDora, "") + strings.Join(flagUradora, "")
+	if _, err := tile.ParseTiles(all); err != nil {
+		return fmt.Errorf("hand and indicators: %w", err)
+	}
+
 	if len(tiles) == 13 {
 		return printTenpai(out, tiles)
 	}
@@ -86,11 +99,12 @@ func runCalc(out io.Writer, handStr string) error {
 	}
 	result := calc.Analyze(h, ctx)
 	if result == nil {
-		fmt.Fprintln(out, "Shanten: -1 (winning shape)")
 		if !hand.IsWinning(h) {
+			fmt.Fprintf(out, "Shanten: %d\n", hand.Shanten(h))
 			fmt.Fprintln(out, "Hand is not a winning shape.")
 			return nil
 		}
+		fmt.Fprintln(out, "Shanten: -1 (winning shape)")
 		fmt.Fprintln(out, "Yaku: (none — yakuless win is not allowed)")
 		return nil
 	}
@@ -99,34 +113,45 @@ func runCalc(out io.Writer, handStr string) error {
 
 func printTenpai(out io.Writer, tiles []tile.Tile) error {
 	h := hand.Hand{Concealed: tiles}
-	s := hand.Shanten(h)
-	m := hand.Machi(h)
-	fmt.Fprintf(out, "Shanten: %d\n", s)
-	if len(m) > 0 {
-		names := make([]string, len(m))
-		for i, id := range m {
-			names[i] = (tile.Tile{ID: id}).String()
-		}
-		fmt.Fprintf(out, "Machi: %s\n", strings.Join(names, ", "))
-	} else {
-		fmt.Fprintln(out, "Machi: (none)")
+	shanten := hand.Shanten(h)
+	fmt.Fprintf(out, "Shanten: %d\n", shanten)
+
+	var names []string
+	for _, id := range hand.Machi(h) {
+		names = append(names, tile.Tile{ID: id}.String())
 	}
+	machi := strings.Join(names, ", ")
+	if machi == "" {
+		machi = "(none)"
+		if shanten == 0 {
+			machi = "(none, the hand holds every copy of its wait)"
+		}
+	}
+	fmt.Fprintf(out, "Machi: %s\n", machi)
 	return nil
 }
 
 func printResult(out io.Writer, r *calc.Result) error {
 	fmt.Fprintln(out, "Shanten: -1 (winning)")
-	yakuList := make([]string, 0, len(r.YakuMatches)+1)
+	yakuman := r.Award.Tier == score.TierYakuman
+	var yakuList []string
 	for _, m := range r.YakuMatches {
-		yakuList = append(yakuList, fmt.Sprintf("%s (%d)", m.Name, m.Han))
+		name := m.Name
+		if !yakuman {
+			name += fmt.Sprintf(" (%d)", m.Han)
+		}
+		yakuList = append(yakuList, name)
 	}
 	if r.DoraHan > 0 {
 		yakuList = append(yakuList, fmt.Sprintf("Dora (%d)", r.DoraHan))
 	}
 	fmt.Fprintf(out, "Yaku: %s\n", strings.Join(yakuList, ", "))
-	fmt.Fprintf(out, "Fu: %d\n", r.Fu)
-	fmt.Fprintf(out, "Han: %d  Fu: %d  Points: %d (%s)\n",
-		r.Han, r.Fu, r.Award.Total, r.Award.Breakdown)
+	total := "Yakuman"
+	if !yakuman {
+		fmt.Fprintf(out, "Fu: %d\n", r.Fu)
+		total = fmt.Sprintf("Han: %d  Fu: %d", r.Han, r.Fu)
+	}
+	fmt.Fprintf(out, "%s  Points: %d (%s)\n", total, r.Award.Total, r.Award.Breakdown)
 	return nil
 }
 

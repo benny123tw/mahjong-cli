@@ -3,6 +3,7 @@ package cmd
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
@@ -10,10 +11,7 @@ import (
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/play"
-	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
-	"github.com/benny123tw/mahjong-cli/internal/riichi/score"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
-	"github.com/benny123tw/mahjong-cli/internal/riichi/yaku"
 )
 
 var (
@@ -26,10 +24,11 @@ var (
 var playCmd = &cobra.Command{
 	Use:   "play",
 	Short: "Launch the riichi play screen (TUI)",
-	Long: `Launch an interactive bubbletea TUI for a riichi hand against three
-dummy bots. Use --seed to reproduce a specific game; without --seed the
+	Long: `Launch an interactive bubbletea TUI for a hanchan (East and South rounds)
+against three bots. Use --seed to reproduce a specific match; without --seed the
 program prints the OS-derived seed at startup so the run can be replayed.`,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		var renderer play.Renderer = play.UnicodeRenderer{}
 		if flagPlayASCII {
 			renderer = play.ASCIIRenderer{}
@@ -58,146 +57,76 @@ program prints the OS-derived seed at startup so the run can be replayed.`,
 	},
 }
 
-// setupDemoEnd plants test hands and a StateRoundOver outcome on the
-// match's current game so the play screen boots directly into the
-// end-of-hand reveal panel. Useful for visually inspecting the panel
-// without driving a full game to termination. Supported kinds: ron,
-// tsumo, chankan, ryuukyoku.
+// setupDemoEnd plants a position and lets the engine finish the hand, so that
+// the panel shows a real result. A draw is planted as it is.
 func setupDemoEnd(m *game.Match, kind string) error {
-	cur := m.CurrentGame()
+	g := m.CurrentGame()
+	set := func(s game.Seat, notation string) error {
+		tiles, err := tile.ParseTiles(notation)
+		g.SetTestHand(s, tiles)
+		return err
+	}
+	two, five := tile.Tile{ID: tile.P2}, tile.Tile{ID: tile.P5}
 
-	// All four seats get readable face-up hands. South gets a winning
-	// pinfu/tanyao shape with a 5p triplet for the ron/tsumo demos.
-	cur.SetTestHand(game.SeatEast, []tile.Tile{
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.M4},
-		{ID: tile.P1},
-		{ID: tile.P2},
-		{ID: tile.P3},
-		{ID: tile.S6},
-		{ID: tile.S7},
-		{ID: tile.S8},
-		{ID: tile.Haku},
-		{ID: tile.Haku},
-		{ID: tile.M1},
-		{ID: tile.M1},
-	})
-	cur.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.M4},
-		{ID: tile.P5},
-		{ID: tile.P5},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.P7},
-		{ID: tile.P8},
-		{ID: tile.S2},
-		{ID: tile.S3},
-		{ID: tile.S4},
-		{ID: tile.M9},
-		{ID: tile.M9},
-	})
-	cur.SetTestHand(game.SeatWest, []tile.Tile{
-		{ID: tile.M5},
-		{ID: tile.M6},
-		{ID: tile.M7},
-		{ID: tile.P3},
-		{ID: tile.P4},
-		{ID: tile.P5},
-		{ID: tile.S3},
-		{ID: tile.S4},
-		{ID: tile.S5},
-		{ID: tile.Hatsu},
-		{ID: tile.Hatsu},
-		{ID: tile.WestWind},
-		{ID: tile.WestWind},
-	})
-	cur.SetTestHand(game.SeatNorth, []tile.Tile{
-		{ID: tile.M6},
-		{ID: tile.M7},
-		{ID: tile.M8},
-		{ID: tile.P7},
-		{ID: tile.P8},
-		{ID: tile.P9},
-		{ID: tile.S1},
-		{ID: tile.S2},
-		{ID: tile.S3},
-		{ID: tile.Chun},
-		{ID: tile.Chun},
-		{ID: tile.NorthWind},
-		{ID: tile.NorthWind},
-	})
-	// Plant an open meld on West to demonstrate the per-seat meld renderer.
-	cur.SetTestMeld(game.SeatWest, game.Meld{
+	// South waits on 2p and 5p, West on 2s and 5s.
+	const south = "234m88m34678p234s"
+	north := "258m258s889p5577z"
+	if kind == "chankan" {
+		north = "2p258m258s889p"
+	}
+	g.SetTestMeld(game.SeatWest, game.Meld{
 		Kind:  game.MeldPon,
 		Tiles: []tile.Tile{{ID: tile.Hatsu}, {ID: tile.Hatsu}, {ID: tile.Hatsu}},
 		From:  game.SeatNorth,
 	})
-
-	winResult := &calc.Result{
-		YakuMatches: []yaku.Match{
-			{Name: "Riichi", Han: 1},
-			{Name: "Pinfu", Han: 1},
-			{Name: "Tanyao", Han: 1},
-		},
-		Han:   3,
-		Fu:    30,
-		Award: score.Award{Han: 3, Fu: 30, Base: 480, Total: 3900},
+	if err := errors.Join(
+		set(game.SeatEast, "147m147p147s1234z"),
+		set(game.SeatSouth, south+"3z"),
+		set(game.SeatWest, "567m678s99p34s"),
+		set(game.SeatNorth, north),
+	); err != nil {
+		return err
+	}
+	g.SetTestPond(game.SeatSouth, []tile.Tile{{ID: tile.WestWind}})
+	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
+	if _, err := g.Step(game.InputDiscard{Index: 13, Riichi: true}); err != nil {
+		return err
 	}
 
+	ron := game.InputResolveClaims{Claims: map[game.Seat]game.Claim{
+		game.SeatSouth: {Kind: game.ClaimRon},
+	}}
+	var last game.Input
 	switch kind {
 	case "ron":
-		cur.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRon{
-			Winner: game.SeatSouth,
-			Loser:  game.SeatEast,
-			Tile:   tile.Tile{ID: tile.P5},
-			Result: winResult,
-		}})
+		g.SetTestPond(game.SeatEast, []tile.Tile{five})
+		g.SetTestState(game.StateAwaitingClaims{Discard: five, Discarder: game.SeatEast})
+		last = ron
 	case "tsumo":
-		cur.SetTestState(game.StateRoundOver{Outcome: game.OutcomeTsumo{
-			Winner: game.SeatSouth,
-			Tile:   tile.Tile{ID: tile.P5},
-			Result: &calc.Result{
-				YakuMatches: []yaku.Match{
-					{Name: "Riichi", Han: 1},
-					{Name: "Menzen tsumo", Han: 1},
-					{Name: "Pinfu", Han: 1},
-					{Name: "Tanyao", Han: 1},
-				},
-				Han:   4,
-				Fu:    20,
-				Award: score.Award{Han: 4, Fu: 20, Base: 640, Total: 5200},
-			},
-		}})
+		if err := set(game.SeatSouth, south+"5p"); err != nil {
+			return err
+		}
+		g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
+		last = game.InputDeclareTsumo{}
 	case "chankan":
-		cur.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRon{
-			Winner: game.SeatSouth,
-			Loser:  game.SeatNorth,
-			Tile:   tile.Tile{ID: tile.NorthWind},
-			Result: &calc.Result{
-				YakuMatches: []yaku.Match{
-					{Name: "Riichi", Han: 1},
-					{Name: "Chankan", Han: 1},
-				},
-				Han:   2,
-				Fu:    30,
-				Award: score.Award{Han: 2, Fu: 30, Base: 480, Total: 2000},
-			},
-		}})
+		g.SetTestMeld(game.SeatNorth, game.Meld{
+			Kind: game.MeldPon, Tiles: []tile.Tile{two, two, two}, From: game.SeatEast,
+		})
+		g.SetTestState(game.StateAwaitingChankan{UpgradeTile: two, Declarer: game.SeatNorth})
+		last = ron
 	case "ryuukyoku":
-		// 2/2 case: South+West tenpai, East+North noten → ±1500 each.
-		cur.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRyuukyoku{
+		g.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRyuukyoku{
 			TenpaiPlayers: []game.Seat{game.SeatSouth, game.SeatWest},
 		}})
+		return nil
 	default:
 		return fmt.Errorf(
 			"--demo-end: unknown kind %q (want one of: ron, tsumo, chankan, ryuukyoku)",
 			kind,
 		)
 	}
-	return nil
+	_, err := g.Step(last)
+	return err
 }
 
 // randomSeed pulls 8 bytes from crypto/rand and folds them into an int64.

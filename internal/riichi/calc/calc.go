@@ -5,6 +5,8 @@
 package calc
 
 import (
+	"slices"
+
 	"github.com/benny123tw/mahjong-cli/internal/riichi/hand"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/score"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
@@ -72,7 +74,10 @@ func Analyze(h hand.Hand, ctx Context) *Result {
 			continue
 		}
 
-		doraHan := countDoraHan(h, ctx)
+		doraHan := 0
+		if !isYakuman {
+			doraHan = countDoraHan(h, ctx)
+		}
 		totalHan := han + doraHan
 
 		isPinfu := false
@@ -120,29 +125,20 @@ func sumHan(matches []yaku.Match) (int, bool) {
 }
 
 func countDoraHan(h hand.Hand, ctx Context) int {
+	indicators := ctx.Dora
+	if ctx.Riichi {
+		indicators = slices.Concat(ctx.Dora, ctx.Uradora)
+	}
+
+	counts := h.Held()
 	dora := 0
 	for _, t := range h.Concealed {
 		if t.Red {
 			dora++
 		}
 	}
-	for _, ind := range ctx.Dora {
-		target := nextDoraTile(ind.ID)
-		for _, t := range h.Concealed {
-			if t.ID == target {
-				dora++
-			}
-		}
-	}
-	if ctx.Riichi {
-		for _, ind := range ctx.Uradora {
-			target := nextDoraTile(ind.ID)
-			for _, t := range h.Concealed {
-				if t.ID == target {
-					dora++
-				}
-			}
-		}
+	for _, ind := range indicators {
+		dora += counts[nextDoraTile(ind.ID)]
 	}
 	return dora
 }
@@ -180,6 +176,9 @@ func nextDoraTile(indID uint8) uint8 {
 func isBetter(a, b *Result) bool {
 	if a.Award.Total != b.Award.Total {
 		return a.Award.Total > b.Award.Total
+	}
+	if a.Award.Tier != b.Award.Tier {
+		return a.Award.Tier > b.Award.Tier // a yakuman over a counted yakuman
 	}
 	if a.Han != b.Han {
 		return a.Han > b.Han

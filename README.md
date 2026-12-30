@@ -3,8 +3,8 @@
 A Japanese riichi mahjong CLI: an interactive terminal game (`mahjong play`) and
 a hand-calculator (`mahjong calc`). Built in Go with Bubble Tea and Lip Gloss.
 
-The play screen is a single-hand TUI against three bots; the calculator
-analyzes a 13- or 14-tile hand and reports shanten/machi or full
+The play screen is a full hanchan (East and South rounds) against three bots;
+the calculator analyzes a 13- or 14-tile hand and reports shanten/machi or full
 yaku/fu/score breakdowns. The whole codebase is developed
 spec-first via [Spectra](https://github.com/spectra-app/spectra) — specs live
 in `openspec/specs/`, archived change history in `openspec/changes/archive/`.
@@ -44,7 +44,7 @@ go build -o mahjong ./cmd/mahjong
 ### Play
 
 ```sh
-mahjong play                 # play a single hand against three bots
+mahjong play                 # play a hanchan against three bots
 mahjong play --seed 42       # deterministic shuffle (printed at startup)
 mahjong play --ascii         # ASCII tile rendering instead of Unicode glyphs
 mahjong play --no-akadora    # disable red fives
@@ -56,8 +56,6 @@ mahjong play --demo-end ron  # boot directly into the end-of-hand reveal panel
 
 ### Keymap (during play)
 
-| Key       | Action                                                       |
-| --------- | ------------------------------------------------------------ |
 | Key       | Action                                                                            |
 | --------- | --------------------------------------------------------------------------------- |
 | `←` / `→` | Move cursor between tiles in your hand                                            |
@@ -67,9 +65,9 @@ mahjong play --demo-end ron  # boot directly into the end-of-hand reveal panel
 | `T`       | Tsumo (self-draw win)                                                             |
 | `P`       | Pon — call a triplet on an opponent discard                                       |
 | `C`       | Chi — call a sequence (kamicha only)                                              |
-| `K`       | Kan — currently inert; full UI in a follow-up                                     |
+| `K`       | Kan — ankan or shouminkan on your turn; minkan in the call window                 |
 | `Spc`     | Pass the call window                                                              |
-| `?`       | Peek — toggle shanten + machi display                                             |
+| `?`       | Peek — toggle the waits, or the shanten when the hand is not tenpai               |
 | `Q`       | Quit                                                                              |
 
 The drawn tile is rendered with a one-tile gap separating it from the
@@ -79,20 +77,21 @@ so a single `D` press tsumogiri-discards.
 ### Calc
 
 ```sh
-mahjong calc 234m234p234s33z11p --tsumo --riichi   # 14-tile, tsumo win
-mahjong calc 234m234p234s33z11p                    # 13-tile, shanten + machi
-mahjong calc 234m234p234s33z11p --dora 5p          # add a dora indicator
-mahjong calc 234m234p234s33z11p --seat E --round E # dealer wind context
+mahjong calc 234m234p234s33z111p --tsumo --riichi    # 14-tile, tsumo win
+mahjong calc 234m234p234s33z11p                      # 13-tile, shanten + machi
+mahjong calc 234m234p234s33z111p --dora 1m           # add a dora indicator
+mahjong calc 234m234p234s33z111p --seat E --round E  # dealer wind context
 ```
 
 Tile codes: `1m`..`9m`, `1p`..`9p`, `1s`..`9s` for the suits; `1z`..`7z`
 for honors (`1z`–`4z` = E/S/W/N winds, `5z`/`6z`/`7z` = Haku/Hatsu/Chun);
-`0m`/`0p`/`0s` for red fives. For a 14-tile hand, the last tile is treated
+`0m`/`0p`/`0s` for red fives. Tiles of one suit can share the letter, so
+`234m` is the same as `2m3m4m`. For a 14-tile hand, the last tile is treated
 as the winning tile.
 
 ## Yaku coverage
 
-All standard riichi yaku, all kokushi/yakuman variants, and the situational
+All standard riichi yaku, all yakuman (each hand pays one), and the situational
 group (ippatsu, haitei, houtei, rinshan, chankan, double riichi, tenhou,
 chiihou). Fu calculation includes the kan-aware path. Akadora is on by
 default (toggle with `--no-akadora`).

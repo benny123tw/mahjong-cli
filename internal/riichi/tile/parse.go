@@ -1,113 +1,96 @@
 package tile
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
 
-// Parse decodes a hand string in standard riichi notation into a slice of
-// Tiles. The string is a sequence of <digit><suit> pairs:
-//
-//	1m..9m   — man tiles (digit 1-9)
-//	0m       — red five man (akadora)
-//	1p..9p, 0p — pin tiles + red five
-//	1s..9s, 0s — sou tiles + red five
-//	1z..7z   — honors: 1z=East, 2z=South, 3z=West, 4z=North,
-//	           5z=Haku (white dragon), 6z=Hatsu (green dragon),
-//	           7z=Chun (red dragon)
-//
-// Parse rejects:
-//   - Strings of odd length
-//   - Hands outside 13..14 tiles (concealed-only — melds are passed via
-//     separate inputs upstream)
-//   - Tile codes outside the valid ranges (e.g., 0z, 8z, 10m via stray suit char)
-//   - More than 4 copies of any tile, with red fives counting toward the
-//     limit of their underlying tile value
+// Parse decodes a hand of 13 or 14 tiles. See ParseTiles for the notation.
 func Parse(s string) ([]Tile, error) {
-	if len(s)%2 != 0 {
-		return nil, fmt.Errorf("hand string %q has odd length; expected pairs of <digit><suit>", s)
-	}
-	n := len(s) / 2
-	if n < 13 || n > 14 {
-		return nil, fmt.Errorf("hand has %d tiles; expected 13 or 14", n)
-	}
-	tiles := make([]Tile, 0, n)
-	for i := 0; i < len(s); i += 2 {
-		t, err := parseAt(s, i)
-		if err != nil {
-			return nil, err
-		}
-		tiles = append(tiles, t)
-	}
-	if err := validateCounts(tiles); err != nil {
+	tiles, err := ParseTiles(s)
+	if err != nil {
 		return nil, err
+	}
+	if n := len(tiles); n < 13 || n > 14 {
+		return nil, fmt.Errorf("hand has %d tiles; expected 13 or 14", n)
 	}
 	return tiles, nil
 }
 
 // ParseOne parses exactly one tile code (used by --dora and --uradora flags).
 func ParseOne(s string) (Tile, error) {
-	if len(s) != 2 {
-		return Tile{}, fmt.Errorf("tile code %q must be exactly 2 chars", s)
+	tiles, err := ParseTiles(s)
+	if err != nil {
+		return Tile{}, err
 	}
-	return parseAt(s, 0)
+	if len(tiles) != 1 {
+		return Tile{}, fmt.Errorf("%q has %d tiles; expected 1", s, len(tiles))
+	}
+	return tiles[0], nil
 }
 
-func parseAt(s string, pos int) (Tile, error) {
-	digit := s[pos]
-	suit := s[pos+1]
-	if digit < '0' || digit > '9' {
-		return Tile{}, fmt.Errorf(
-			"invalid token %q at position %d: expected digit",
-			s[pos:pos+2],
-			pos,
-		)
-	}
-	n := int(digit - '0')
-	switch suit {
-	case 'm':
-		return numericTile(n, M5, M1, suit, pos)
-	case 'p':
-		return numericTile(n, P5, P1, suit, pos)
-	case 's':
-		return numericTile(n, S5, S1, suit, pos)
-	case 'z':
-		if n < 1 || n > 7 {
-			return Tile{}, fmt.Errorf(
-				"invalid token %q at position %d: honors are 1z..7z",
-				string([]byte{digit, suit}),
-				pos,
-			)
-		}
-		return Tile{ID: EastWind + uint8(n-1)}, nil
-	default:
-		return Tile{}, fmt.Errorf(
-			"invalid token %q at position %d: unknown suit %q",
-			string([]byte{digit, suit}),
-			pos,
-			string(suit),
-		)
-	}
-}
-
-func numericTile(n int, redID, baseID uint8, suit byte, pos int) (Tile, error) {
-	if n == 0 {
-		return Tile{ID: redID, Red: true}, nil
-	}
-	if n >= 1 && n <= 9 {
-		return Tile{ID: baseID + uint8(n-1)}, nil
-	}
-	return Tile{}, fmt.Errorf(
-		"invalid token %q at position %d: numeric tiles are 0-9",
-		string([]byte{byte('0' + n), suit}),
-		pos,
-	)
-}
-
-func validateCounts(tiles []Tile) error {
+// ParseTiles decodes tiles in standard riichi notation. One or more digits
+// share the suit letter that follows them, so 234m and 2m3m4m are the same:
+//
+//	1m..9m — man tiles          0m — red five man (akadora)
+//	1p..9p — pin tiles          0p — red five pin
+//	1s..9s — sou tiles          0s — red five sou
+//	1z..7z — honors: 1z=East, 2z=South, 3z=West, 4z=North,
+//	         5z=Haku (white dragon), 6z=Hatsu (green dragon),
+//	         7z=Chun (red dragon)
+//
+// It rejects tile codes outside these ranges, digits without a suit letter, and
+// more than 4 copies of a tile. A red five counts as a five, and each suit has
+// only one.
+func ParseTiles(s string) ([]Tile, error) {
+	var tiles []Tile
 	var counts [TileCount]int
-	for _, t := range tiles {
-		counts[t.ID]++
-		if counts[t.ID] > 4 {
-			return fmt.Errorf("more than 4 copies of tile %s", Tile{ID: t.ID}.String())
+	start := 0 // first digit of the current group
+	for i := range len(s) {
+		if s[i] >= '0' && s[i] <= '9' {
+			continue
 		}
+		if start == i {
+			return nil, fmt.Errorf("invalid character %q at position %d: expected a digit", s[i], i)
+		}
+		for _, digit := range []byte(s[start:i]) {
+			t, err := newTile(digit, s[i])
+			if err != nil {
+				return nil, err
+			}
+			counts[t.ID]++
+			if counts[t.ID] > 4 {
+				return nil, fmt.Errorf("more than 4 copies of tile %s", Tile{ID: t.ID})
+			}
+			if t.Red && slices.Contains(tiles, t) {
+				return nil, fmt.Errorf("more than 1 red five %s", t)
+			}
+			tiles = append(tiles, t)
+		}
+		start = i + 1
 	}
-	return nil
+	if start < len(s) {
+		return nil, fmt.Errorf("%q has no suit letter; expected m, p, s, or z", s[start:])
+	}
+	return tiles, nil
+}
+
+func newTile(digit, suit byte) (Tile, error) {
+	n := digit - '0'
+	if suit == 'z' {
+		if n < 1 || n > 7 {
+			return Tile{}, fmt.Errorf("invalid tile %cz: honors are 1z..7z", digit)
+		}
+		return Tile{ID: EastWind + n - 1}, nil
+	}
+	base := strings.IndexByte("mps", suit)
+	if base < 0 {
+		return Tile{}, fmt.Errorf("invalid tile %c%c: the suit must be m, p, s, or z", digit, suit)
+	}
+	first := uint8(base) * 9
+	if n == 0 {
+		return Tile{ID: first + 4, Red: true}, nil
+	}
+	return Tile{ID: first + n - 1}, nil
 }

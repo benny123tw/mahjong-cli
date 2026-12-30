@@ -32,8 +32,8 @@ func (s Seat) SeatWind() uint8 {
 // physical seating, but clockwise in turn order: E → S → W → N → E).
 func (s Seat) Next() Seat { return (s + 1) % numSeats }
 
-// Kamicha returns the seat to this seat's left (the one whose turn would
-// naturally come next). In riichi only the kamicha can be chi'd.
+// Kamicha returns the seat to this seat's left, which plays just before it. A
+// chi may only take the kamicha's discard.
 func (s Seat) Kamicha() Seat { return (s + numSeats - 1) % numSeats }
 
 // State is the union of game-loop states. Concrete types embed it via the
@@ -43,9 +43,13 @@ type State interface{ isState() }
 // StateAwaitingDraw — Player is about to draw a tile from the live wall.
 type StateAwaitingDraw struct{ Player Seat }
 
-// StateAwaitingDiscard — Player has just drawn (hand size 14) and must
-// discard, or declare tsumo / riichi.
-type StateAwaitingDiscard struct{ Player Seat }
+// StateAwaitingDiscard — Player must discard. After a draw, Player may also
+// declare tsumo, riichi, or a kan. After a pon or chi (AfterCall), Player has
+// drawn nothing and may only discard.
+type StateAwaitingDiscard struct {
+	Player    Seat
+	AfterCall bool
+}
 
 // StateAwaitingClaims — Discarder just discarded `Discard`. Other players
 // have a claim window. The state resolves to either AwaitingDiscard
@@ -54,15 +58,12 @@ type StateAwaitingDiscard struct{ Player Seat }
 type StateAwaitingClaims struct {
 	Discard   tile.Tile
 	Discarder Seat
+	Riichi    bool // the discard declares riichi
 }
 
 // StateRoundOver — round terminated by agari (tsumo / ron) or ryuukyoku.
 // Outcome carries the details for scoring and event-log capture.
 type StateRoundOver struct{ Outcome Outcome }
-
-// StateGameOver — terminal state past the hanchan boundary. Single round
-// in v1, so this is reached only when the (single) round completes.
-type StateGameOver struct{}
 
 // StateAwaitingChankan — Declarer has just submitted shouminkan; the
 // engine pauses to allow other seats one ron claim on UpgradeTile before
@@ -77,10 +78,8 @@ func (StateAwaitingDiscard) isState() {}
 func (StateAwaitingClaims) isState()  {}
 func (StateAwaitingChankan) isState() {}
 func (StateRoundOver) isState()       {}
-func (StateGameOver) isState()        {}
 
-// Outcome is the round-termination payload. Refined further in task 5.2 to
-// include scored hand details and ryuukyoku tenpai bookkeeping.
+// Outcome is the round-termination payload.
 type Outcome interface{ isOutcome() }
 
 // OutcomeRyuukyoku — wall exhausted with no winner. TenpaiPlayers is the
@@ -90,14 +89,15 @@ type OutcomeRyuukyoku struct {
 }
 
 // OutcomeRon — Winner won by ron on Loser's discarded Tile. Hand and Result
-// hold the winning hand and its scored analysis (when scoring is wired —
-// task 8.x for the TUI path; the v1 ron transition records bare seat info).
+// hold the winning hand and its scored analysis.
 type OutcomeRon struct {
 	Winner Seat
 	Loser  Seat
 	Tile   tile.Tile
 	Hand   hand.Hand
 	Result *calc.Result
+
+	Chankan bool // the tile was being added to a kan of the loser
 }
 
 // OutcomeTsumo — Winner won by tsumo on their drawn Tile.
@@ -135,7 +135,8 @@ type InputDiscard struct {
 // claims the just-drawn tile is the winning tile.
 type InputDeclareTsumo struct{}
 
-// InputResolveClaims — only valid in StateAwaitingClaims. Claims maps each
+// InputResolveClaims — only valid in StateAwaitingClaims and, for ron only, in
+// StateAwaitingChankan. Claims maps each
 // claiming seat to the kind of claim being attempted; nil or empty Claims
 // means no-one called and the next player draws.
 type InputResolveClaims struct {
@@ -190,12 +191,11 @@ type Claim struct {
 	ChiTiles [2]uint8
 }
 
-// Event is what Step returns: a description of what just happened, useful
-// for the TUI and golden-game tests. Refined in task 5.2.
+// Event is what Step returns. State and EventLog describe what happened, so
+// the only event is EventNop.
 type Event interface{ isEvent() }
 
-// EventNop — placeholder event so Step can return without commitments while
-// the event log is fleshed out in task 5.2. Removed before ship.
+// EventNop reports that Step accepted the input.
 type EventNop struct{}
 
 func (EventNop) isEvent() {}

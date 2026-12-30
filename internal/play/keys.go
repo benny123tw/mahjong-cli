@@ -1,29 +1,48 @@
 package play
 
-// KeyBinding pairs a human-readable key label with the action it triggers.
-// Greyed=true marks bindings that are accepted as input but have no real
-// effect in this change (no game state to mutate). The action footer renders
-// greyed bindings with reduced styling so the player can see what's bound
-// without being misled into thinking it works.
+// KeyBinding pairs a key with the label of the action it triggers.
 type KeyBinding struct {
-	Key    string
-	Label  string
-	Greyed bool
+	Key   string
+	Label string
 }
 
-// FooterKeys is the keymap rendered in the action footer, in display order.
-// Movement and Quit are live; everything else is bound but inert until the
-// game-loop change adds real handlers.
-var FooterKeys = []KeyBinding{
+// footerKeys is the action footer, in display order. Keys that would do nothing
+// now are greyed. Pon, chi, and pass only work in the call window, which has its
+// own footer.
+var footerKeys = []KeyBinding{
 	{Key: "←/→", Label: "Move"},
 	{Key: "1-9", Label: "Jump"},
-	{Key: "D", Label: "Discard", Greyed: true},
-	{Key: "R", Label: "Riichi", Greyed: true},
-	{Key: "T", Label: "Tsumo", Greyed: true},
-	{Key: "P", Label: "Pon", Greyed: true},
-	{Key: "C", Label: "Chi", Greyed: true},
-	{Key: "K", Label: "Kan", Greyed: true},
-	{Key: "Spc", Label: "Pass", Greyed: true},
+	{Key: "D", Label: "Discard"},
+	{Key: "R", Label: "Riichi"},
+	{Key: "T", Label: "Tsumo"},
+	{Key: "K", Label: "Kan"},
 	{Key: "?", Label: "Peek"},
 	{Key: "Q", Label: "Quit"},
+}
+
+// shortFooterKeys replaces footerKeys on a line that is too narrow for them.
+// The keys it leaves out still work.
+var shortFooterKeys = []KeyBinding{
+	{Key: "D", Label: "Disc"},
+	{Key: "R", Label: "Rii"},
+	{Key: "T", Label: "Tsu"},
+	{Key: "K", Label: "Kan"},
+	{Key: "?", Label: "Peek"},
+	{Key: "Q", Label: "Quit"},
+}
+
+// isKeyLive reports whether the key does something while the action footer is
+// showing.
+func (m Model) isKeyLive(key string) bool {
+	switch key {
+	case "D":
+		return m.isHumanDiscard()
+	case "R":
+		return m.game != nil && m.game.CanRiichi(HumanSeat)
+	case "T":
+		return m.game != nil && m.game.CheckTsumo(HumanSeat) == nil
+	case "K":
+		return humanKanLegal(m)
+	}
+	return true
 }

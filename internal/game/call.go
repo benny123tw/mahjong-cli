@@ -84,9 +84,8 @@ func CanPon(hand []tile.Tile, discarded tile.Tile) bool {
 // CanChi returns the legal chi-completion options for a player. Each option
 // is a [2]uint8 of the two tile IDs the claimant uses from their hand to
 // complete a sequence with `discarded`. Honors and cross-suit combinations
-// are rejected. Chi is only legal from kamicha (the seat to the discarder's
-// right in turn order); when `claimant` is not the discarder's kamicha, an
-// empty slice is returned even if the hand could form a sequence.
+// are rejected. Only the seat that plays right after the discarder may chi; for
+// any other claimant the result is empty.
 func CanChi(hand []tile.Tile, discarded tile.Tile, discarder, claimant Seat) [][2]uint8 {
 	if discarded.IsHonor() {
 		return nil

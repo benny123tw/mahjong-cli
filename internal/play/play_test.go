@@ -15,6 +15,75 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/riichi/yaku"
 )
 
+// Default-tier sizing constants captured at init for tests anchored to the
+// canonical 80×24 layout. zoneWidths(TierDefault) is the source of truth;
+// these vars exist so existing tests don't need to be reworded each time the
+// table is reorganized.
+var (
+	defaultKamiZoneWidth, _, _ = zoneWidths(TierDefault)
+	defaultTierWidth, _        = tierMinSize(TierDefault, false)
+)
+
+// TestWindowSizeMsgUpdatesModelAndSelectsTier matches the example table in
+// the play-screen spec ("Window Size Captured On Model"): every dimension
+// case must capture width/height onto the Model AND yield the expected tier
+// selection from `tierFor`. The 120×24 case is load-bearing — it asserts the
+// height-clamp rule (a wide-but-short terminal renders at Default, not Max).
+func TestWindowSizeMsgUpdatesModelAndSelectsTier(t *testing.T) {
+	type want struct {
+		tier         Tier
+		wantTooSmall bool
+	}
+	cases := []struct {
+		name   string
+		width  int
+		height int
+		want   want
+	}{
+		{"default 80x24", 80, 24, want{tier: TierDefault}},
+		{"max 120x40", 120, 40, want{tier: TierMax}},
+		{"expanded 100x30", 100, 30, want{tier: TierExpanded}},
+		{"floor 60x20", 60, 20, want{tier: TierFloor}},
+		{"sub-floor width 59x20", 59, 20, want{wantTooSmall: true}},
+		{"sub-floor height 80x19", 80, 19, want{wantTooSmall: true}},
+		{"height clamps 120x24 to default", 120, 24, want{tier: TierDefault}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := game.New(7)
+			m := NewWithGame(UnicodeRenderer{}, g)
+			updated, _ := m.Update(tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+			mu := updated.(Model)
+			if mu.width != tc.width || mu.height != tc.height {
+				t.Fatalf(
+					"WindowSizeMsg{%d,%d} → model captured (%d,%d), want exact",
+					tc.width, tc.height, mu.width, mu.height,
+				)
+			}
+			tier, ok := tierFor(mu.width, mu.height, mu.isASCII())
+			if tc.want.wantTooSmall {
+				if ok {
+					t.Errorf("tierFor(%d,%d,false) = (%v, true), want too-small",
+						tc.width, tc.height, tier)
+				}
+				if got := mu.View().Content; !strings.Contains(got, "Terminal too small") {
+					t.Errorf("View at sub-floor %dx%d does not show too-small notice. View:\n%s",
+						tc.width, tc.height, got)
+				}
+				return
+			}
+			if !ok {
+				t.Fatalf("tierFor(%d,%d,false) reported too-small, want %v",
+					tc.width, tc.height, tc.want.tier)
+			}
+			if tier != tc.want.tier {
+				t.Errorf("tierFor(%d,%d,false) = %v, want %v",
+					tc.width, tc.height, tier, tc.want.tier)
+			}
+		})
+	}
+}
+
 func TestModelReflectsGameHandAndDiscards(t *testing.T) {
 	g := game.New(7)
 	m := NewWithGame(UnicodeRenderer{}, g)
@@ -29,50 +98,13 @@ func TestModelReflectsGameHandAndDiscards(t *testing.T) {
 	}
 }
 
-func TestPeekKeyPopulatesShantenAndMachiCache(t *testing.T) {
-	g := game.New(7)
-	m := NewWithGame(UnicodeRenderer{}, g)
-
-	if m.PeekShanten() != peekUnknown {
-		t.Errorf(
-			"Model.PeekShanten() before ?-press = %d, want sentinel %d",
-			m.PeekShanten(),
-			peekUnknown,
-		)
-	}
-	updated, _ := m.Update(tea.KeyPressMsg{Code: '?'})
-	mu, ok := updated.(Model)
-	if !ok {
-		t.Fatalf("Update returned %T, want Model", updated)
-	}
-	if mu.PeekShanten() == peekUnknown {
-		t.Errorf("Model.PeekShanten() after ?-press = sentinel, want a real shanten value")
-	}
-}
-
 func TestTsumoKeyOnYakulessHandReportsRejection(t *testing.T) {
 	g := game.New(7)
-	// Plant a winning shape with no yaku: open hand of all simples, no
-	// tanyao-yakuhai-pinfu since hand is open. We just need a hand that
-	// `calc.Analyze` returns nil for.
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.M4},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.P7},
-		{ID: tile.S2},
-		{ID: tile.S3},
-		{ID: tile.S4},
-		{ID: tile.M5},
-		{ID: tile.M5},
-		{ID: tile.M6},
-		{ID: tile.M6},
-		{ID: tile.M7},
+	g.SetTestHand(game.SeatSouth, tiles(t, "234m567p789s55m"))
+	g.SetTestMeld(game.SeatSouth, game.Meld{
+		Kind: game.MeldChi, Tiles: tiles(t, "123s"), From: game.SeatEast,
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
-	g.SetTestOpen(game.SeatSouth, true)
 
 	m := NewWithGame(UnicodeRenderer{}, g)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 't'})
@@ -80,7 +112,7 @@ func TestTsumoKeyOnYakulessHandReportsRejection(t *testing.T) {
 	if !ok {
 		t.Fatalf("Update returned %T, want Model", updated)
 	}
-	if !strings.Contains(mu.AckText(), "no yaku") && !strings.Contains(mu.AckText(), "cannot win") {
+	if !strings.Contains(mu.AckText(), "no yaku") {
 		t.Errorf(
 			"Tsumo on yakuless hand AckText = %q, want a 'no yaku' rejection message",
 			mu.AckText(),
@@ -470,6 +502,30 @@ func TestBotTickIsScheduledWhenHumanHasNoLegalClaim(t *testing.T) {
 	if cmd := m.Init(); cmd == nil {
 		t.Errorf(
 			"Init() with no-legal-human-claim returned nil cmd; bot tick should be scheduled to auto-pass",
+		)
+	}
+}
+
+// TestBotTickIsNotScheduledWhenHumanCanRon is the regression guard for the
+// "human can never ron" bug. When a non-kamicha bot discards the human's
+// winning tile, the human can neither pon nor chi it — ron is their only
+// legal claim. If isBotTurn ignored ron (as it once did), a 250ms bot tick
+// would auto-pass before the player could press R, advancing the round and
+// arming temp-furiten. The call window MUST wait for the human instead.
+func TestBotTickIsNotScheduledWhenHumanCanRon(t *testing.T) {
+	g := game.New(7)
+	g.SetTestHand(game.SeatSouth, ronReadyHand()) // wins on 7s (tanyao)
+	// West is NOT South's kamicha (East is), so chi is illegal; the human
+	// holds no 7s so pon/kan are impossible. Ron is the only legal claim.
+	g.SetTestState(
+		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.S7}, Discarder: game.SeatWest},
+	)
+
+	m := NewWithGame(UnicodeRenderer{}, g)
+	if cmd := m.Init(); cmd != nil {
+		t.Error(
+			"Init() scheduled a bot tick while the human's only legal claim is ron; " +
+				"the call window must wait for the player to press R",
 		)
 	}
 }
@@ -1025,90 +1081,6 @@ func TestStandingsScreenOnHanchanCompletion(t *testing.T) {
 	}
 }
 
-func TestQuestionMarkTogglesPeekVisibility(t *testing.T) {
-	g := game.New(7)
-	m := NewWithGame(UnicodeRenderer{}, g)
-
-	if m.peekVisible {
-		t.Fatalf("initial peekVisible = true, want false")
-	}
-	updated, _ := m.Update(tea.KeyPressMsg{Code: '?'})
-	mu := updated.(Model)
-	if !mu.peekVisible {
-		t.Errorf("after first ?-press, peekVisible = false, want true")
-	}
-	updated2, _ := mu.Update(tea.KeyPressMsg{Code: '?'})
-	mu2 := updated2.(Model)
-	if mu2.peekVisible {
-		t.Errorf("after second ?-press, peekVisible = true, want false")
-	}
-}
-
-func TestRenderFooterShowsWaitLineWhenPeekVisibleAndTenpai(t *testing.T) {
-	g := game.New(7)
-	// Hand 1m2m3m4p5p6p7s8s9s2z2z3z3z is tenpai waiting on the second 4p/7p
-	// (… actually it's a slightly different shape — let me use a known
-	// tenpai). Use 1m2m3m4p5p6p7s8s9s1m1m2z2z which has been used elsewhere
-	// in this file as a tenpai fixture (waits on 1m).
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.P4},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.S7},
-		{ID: tile.S8},
-		{ID: tile.S9},
-		{ID: tile.M1},
-		{ID: tile.M1},
-		{ID: tile.SouthWind},
-		{ID: tile.SouthWind},
-	})
-	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
-
-	m := NewWithGame(UnicodeRenderer{}, g)
-	m = m.handlePeek() // populate cache + flip peekVisible to true
-	if !m.peekVisible {
-		t.Fatalf("peekVisible after handlePeek = false, want true")
-	}
-	footer := m.renderFooter()
-	if !strings.Contains(footer, "Wait:") {
-		t.Errorf("footer missing 'Wait:' prefix when peek visible + tenpai. Footer:\n%s", footer)
-	}
-}
-
-func TestRenderFooterShowsNotTenpaiWhenPeekVisibleAndNotTenpai(t *testing.T) {
-	g := game.New(7)
-	// Plant a far-from-tenpai hand: 13 random tiles with no shape.
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M3},
-		{ID: tile.M5},
-		{ID: tile.M7},
-		{ID: tile.M9},
-		{ID: tile.P2},
-		{ID: tile.P4},
-		{ID: tile.P6},
-		{ID: tile.S1},
-		{ID: tile.S3},
-		{ID: tile.S9},
-		{ID: tile.EastWind},
-		{ID: tile.Haku},
-	})
-	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
-
-	m := NewWithGame(UnicodeRenderer{}, g)
-	m = m.handlePeek()
-	if !m.peekVisible {
-		t.Fatalf("peekVisible after handlePeek = false, want true")
-	}
-	footer := m.renderFooter()
-	if !strings.Contains(footer, "Wait: (not tenpai)") {
-		t.Errorf("footer missing 'Wait: (not tenpai)' for non-tenpai hand. Footer:\n%s", footer)
-	}
-}
-
 func TestFuritenBadgeAppearsWhenHumanTenpaiAndFuriten(t *testing.T) {
 	g := game.New(7)
 	// Tenpai hand waiting on 1m.
@@ -1234,11 +1206,9 @@ func TestFuritenBadgeAbsentInCallWindow(t *testing.T) {
 	}
 }
 
-func TestDispatchBotDiscardUsesFoldModeAtHighShanten(t *testing.T) {
-	// Bot at shanten >= 2 (deliberately broken: 14 disconnected tiles, all
-	// honors + isolated suit singletons). Human in riichi with 5p in pond.
-	// Bot's hand contains 5p (genbutsu). Fold mode SHALL route to
-	// FoldDiscard which picks the genbutsu over higher-isolation unknowns.
+func TestBotDiscardsGenbutsuFromAHopelessHand(t *testing.T) {
+	// 14 disconnected tiles, and the human is in riichi with 5p in the pond.
+	// The 5p is safe, although the honors are more isolated.
 	g := game.New(7)
 	g.SetTestRiichiDeclared(game.SeatSouth, true)
 	g.SetTestPond(game.SeatSouth, []tile.Tile{{ID: tile.P5}})
@@ -1260,10 +1230,9 @@ func TestDispatchBotDiscardUsesFoldModeAtHighShanten(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatNorth})
 
-	// Sanity: confirm the planted hand is at shanten >= 2 so fold-mode
-	// routing actually fires (the dispatcher gates on shanten >= 2).
+	// Far from tenpai, so that the bot does not declare riichi itself.
 	if got := hand.Shanten(hand.Hand{Concealed: g.Hand(game.SeatNorth)}); got < 2 {
-		t.Fatalf("planted hand shanten = %d, want >= 2 for fold-mode test", got)
+		t.Fatalf("planted hand shanten = %d, want >= 2", got)
 	}
 
 	m := NewWithGame(UnicodeRenderer{}, g)
@@ -1280,66 +1249,8 @@ func TestDispatchBotDiscardUsesFoldModeAtHighShanten(t *testing.T) {
 	got := northPond[len(northPond)-1]
 	if got.ID != tile.P5 {
 		t.Errorf(
-			"fold-mode bot discarded %s, want 5p (the genbutsu). Fold mode at shanten>=2 with riichi declared MUST pick the safest tile.",
+			"bot discarded %s, want 5p (the genbutsu). Fold mode at shanten>=2 with riichi declared MUST pick the safest tile.",
 			got,
-		)
-	}
-}
-
-func TestDispatchBotDiscardUsesPushModeAtLowShanten(t *testing.T) {
-	// Bot at shanten = 0 (tenpai). Even with riichi declared and a genbutsu
-	// available, the dispatcher SHALL route to DangerAwarePickDiscard (push
-	// mode) — fold-mode gates on shanten >= 2. The behavioral assertion is
-	// that the discard equals what DangerAwarePickDiscard would pick on the
-	// same fixture. This proves the dispatcher routes correctly without
-	// requiring push and fold to differ on this hand.
-	g := game.New(7)
-	g.SetTestRiichiDeclared(game.SeatSouth, true)
-	g.SetTestPond(game.SeatSouth, []tile.Tile{{ID: tile.P5}})
-	// Tenpai shape: 1m2m3m 4p5p6p 7s8s9s 5p East East + drawn extra. The 5p
-	// in hand is genbutsu; East is unknown-danger isolated honor.
-	g.SetTestHand(game.SeatNorth, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.P4},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.S7},
-		{ID: tile.S8},
-		{ID: tile.S9},
-		{ID: tile.P5},
-		{ID: tile.EastWind},
-		{ID: tile.EastWind},
-		{ID: tile.NorthWind},
-		{ID: tile.NorthWind},
-	})
-	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatNorth})
-
-	if got := hand.Shanten(hand.Hand{Concealed: g.Hand(game.SeatNorth)}); got > 1 {
-		t.Fatalf("planted hand shanten = %d, want <= 1 for push-mode test", got)
-	}
-
-	m := NewWithGame(UnicodeRenderer{}, g)
-	// Compute what DangerAwarePickDiscard would pick on this fixture.
-	bot := game.Bot{Seat: game.SeatNorth, Rng: g.Wall().Rand()}
-	hd := g.Hand(game.SeatNorth)
-	danger := m.assembleDangerMap(game.SeatNorth, hd)
-	wantIdx := bot.DangerAwarePickDiscard(hd, danger)
-	wantTile := hd[wantIdx]
-
-	updated, _ := m.Update(BotTickMsg{})
-	mu := updated.(Model)
-	northPond := mu.Pond(game.SeatNorth)
-	if len(northPond) == 0 {
-		t.Fatalf("North's pond is empty after BotTickMsg")
-	}
-	got := northPond[len(northPond)-1]
-	if got.ID != wantTile.ID {
-		t.Errorf(
-			"push-mode bot discarded %s, want %s (DangerAwarePickDiscard's pick on the same fixture)",
-			got,
-			wantTile,
 		)
 	}
 }
@@ -1969,17 +1880,15 @@ func TestEndPanelTsumoRevealsHandsAndYakuBreakdown(t *testing.T) {
 	}
 }
 
-// TestEndPanelRonChankanLabelsHeader verifies that when the winning
-// hand's yaku list contains "Chankan" (the engine's signal for a
-// chankan-ron), the panel header reads "CHANKAN RON" instead of "RON".
-// Per the End-of-Hand Acknowledgement requirement.
 func TestEndPanelRonChankanLabelsHeader(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
 	cur.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRon{
 		Winner: game.SeatSouth,
 		Loser:  game.SeatEast,
-		Tile:   tile.Tile{ID: tile.M5},
+
+		Chankan: true,
+		Tile:    tile.Tile{ID: tile.M5},
 		Result: &calc.Result{
 			YakuMatches: []yaku.Match{
 				{Name: "Riichi", Han: 1},
@@ -2008,6 +1917,209 @@ func TestEndPanelRonChankanLabelsHeader(t *testing.T) {
 	idx := strings.Index(view, "RON")
 	if idx > 0 && !strings.HasSuffix(view[:idx], "CHANKAN ") {
 		t.Errorf("plain RON appears outside CHANKAN RON. View:\n%s", view)
+	}
+}
+
+// TestFloorTierFitsWorstCaseLayout exercises the Floor tier at its minimum
+// terminal size with a worst-case fixture — full hands on every seat, two
+// open melds on the human, max-cap ponds — and verifies that no rendered
+// line exceeds the terminal width. Run for both Unicode mode (60×20) and
+// ascii mode (64×24) so any regression in either floor surfaces here.
+func TestFloorTierFitsWorstCaseLayout(t *testing.T) {
+	cases := []struct {
+		name     string
+		ascii    bool
+		width    int
+		height   int
+		renderer Renderer
+	}{
+		{"unicode floor 60x20", false, 60, 20, UnicodeRenderer{}},
+		{"ascii floor 64x24", true, 64, 24, ASCIIRenderer{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gm := game.NewMatch(7)
+			cur := gm.CurrentGame()
+			fullHand := []tile.Tile{
+				{ID: tile.M1},
+				{ID: tile.M2},
+				{ID: tile.M3},
+				{ID: tile.P1},
+				{ID: tile.P2},
+				{ID: tile.P3},
+				{ID: tile.S1},
+				{ID: tile.S2},
+				{ID: tile.S3},
+				{ID: tile.M5},
+				{ID: tile.M6},
+				{ID: tile.M7},
+				{ID: tile.M9},
+			}
+			for _, s := range []game.Seat{
+				game.SeatEast, game.SeatSouth, game.SeatWest, game.SeatNorth,
+			} {
+				cur.SetTestHand(s, fullHand)
+			}
+			cur.SetTestMeld(game.SeatSouth, game.Meld{
+				Kind:  game.MeldPon,
+				Tiles: []tile.Tile{{ID: tile.P5}, {ID: tile.P5}, {ID: tile.P5}},
+				From:  game.SeatEast,
+			})
+			cur.SetTestMeld(game.SeatSouth, game.Meld{
+				Kind:  game.MeldPon,
+				Tiles: []tile.Tile{{ID: tile.S5}, {ID: tile.S5}, {ID: tile.S5}},
+				From:  game.SeatWest,
+			})
+
+			model := NewWithMatch(tc.renderer, gm)
+			updated, _ := model.Update(tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+			mu := updated.(Model)
+			if tier := mu.tier(); tier != TierFloor {
+				t.Fatalf("expected TierFloor at %dx%d (ascii=%v), got %v",
+					tc.width, tc.height, tc.ascii, tier)
+			}
+			view := mu.View().Content
+			if strings.Contains(view, "Terminal too small") {
+				t.Fatalf("Floor at %dx%d should render layout, not too-small notice. View:\n%s",
+					tc.width, tc.height, view)
+			}
+			for line := range strings.SplitSeq(view, "\n") {
+				if w := lipgloss.Width(line); w > tc.width {
+					t.Errorf(
+						"Floor tier rendered line wider than terminal width %d (got %d). Line: %q",
+						tc.width, w, line,
+					)
+				}
+			}
+		})
+	}
+}
+
+// TestEndPanelMaxTierFitsFourteenTileHandsWithMelds verifies that at the
+// Max tier (120×36) the end-of-hand reveal panel renders all four seats'
+// face-up hands plus an open meld per seat without any rendered line
+// exceeding the terminal width. Regression for the centered-wrapper
+// accommodation guarantee at the Max tier.
+func TestEndPanelMaxTierFitsFourteenTileHandsWithMelds(t *testing.T) {
+	m := game.NewMatch(7)
+	cur := m.CurrentGame()
+
+	// 13 concealed per seat; each seat has a single 3-tile open meld so the
+	// per-row render is `[seat-label] <13 concealed tiles> [marker]<3 meld
+	// tiles>`. Winner row carries 14 tiles so we can probe the worst-case row
+	// length too.
+	cur.SetTestHand(game.SeatEast, []tile.Tile{
+		{ID: tile.M1},
+		{ID: tile.M2},
+		{ID: tile.M3},
+		{ID: tile.P1},
+		{ID: tile.P2},
+		{ID: tile.P3},
+		{ID: tile.S1},
+		{ID: tile.S2},
+		{ID: tile.S3},
+		{ID: tile.M5},
+		{ID: tile.M6},
+		{ID: tile.M7},
+		{ID: tile.M9},
+	})
+	cur.SetTestHand(game.SeatSouth, []tile.Tile{
+		{ID: tile.M2},
+		{ID: tile.M3},
+		{ID: tile.M4},
+		{ID: tile.P5},
+		{ID: tile.P5},
+		{ID: tile.P5},
+		{ID: tile.P6},
+		{ID: tile.P7},
+		{ID: tile.P8},
+		{ID: tile.S2},
+		{ID: tile.S3},
+		{ID: tile.S4},
+		{ID: tile.M9},
+		{ID: tile.M9},
+	})
+	cur.SetTestHand(game.SeatWest, []tile.Tile{
+		{ID: tile.M5},
+		{ID: tile.M6},
+		{ID: tile.M7},
+		{ID: tile.P1},
+		{ID: tile.P2},
+		{ID: tile.P3},
+		{ID: tile.S4},
+		{ID: tile.S5},
+		{ID: tile.S6},
+		{ID: tile.Haku},
+		{ID: tile.Haku},
+		{ID: tile.Hatsu},
+		{ID: tile.Chun},
+	})
+	cur.SetTestHand(game.SeatNorth, []tile.Tile{
+		{ID: tile.M7},
+		{ID: tile.M8},
+		{ID: tile.M9},
+		{ID: tile.P7},
+		{ID: tile.P8},
+		{ID: tile.P9},
+		{ID: tile.S7},
+		{ID: tile.S8},
+		{ID: tile.S9},
+		{ID: tile.Hatsu},
+		{ID: tile.Hatsu},
+		{ID: tile.NorthWind},
+		{ID: tile.NorthWind},
+	})
+	for _, seat := range []game.Seat{
+		game.SeatEast, game.SeatSouth, game.SeatWest, game.SeatNorth,
+	} {
+		cur.SetTestMeld(seat, game.Meld{
+			Kind:  game.MeldPon,
+			Tiles: []tile.Tile{{ID: tile.P1}, {ID: tile.P1}, {ID: tile.P1}},
+			From:  game.SeatEast,
+		})
+	}
+
+	cur.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRon{
+		Winner: game.SeatSouth,
+		Loser:  game.SeatEast,
+		Tile:   tile.Tile{ID: tile.P5},
+		Result: &calc.Result{
+			YakuMatches: []yaku.Match{
+				{Name: "Pinfu", Han: 1},
+				{Name: "Tanyao", Han: 1},
+			},
+			Han:   2,
+			Fu:    30,
+			Award: score.Award{Han: 2, Fu: 30, Base: 480, Total: 2000},
+		},
+	}})
+
+	model := NewWithMatch(UnicodeRenderer{}, m)
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	model = updated.(Model)
+	updated, _ = model.Update(BotTickMsg{})
+	mu := updated.(Model)
+	view := mu.View().Content
+
+	const maxTierWidth = 120
+	for line := range strings.SplitSeq(view, "\n") {
+		if w := lipgloss.Width(line); w > maxTierWidth {
+			t.Errorf(
+				"Max-tier end panel rendered line wider than %d cols (got %d). Line: %q",
+				maxTierWidth, w, line,
+			)
+		}
+	}
+	// Every seat label must appear so the four-row reveal is intact.
+	for _, label := range []string{"East", "South", "West", "North"} {
+		if !strings.Contains(view, label) {
+			t.Errorf("Max-tier end panel missing seat label %q. View:\n%s", label, view)
+		}
+	}
+	// All four [E] markers should be present (one per seat's meld).
+	if c := strings.Count(view, "[E]"); c < 4 {
+		t.Errorf("Max-tier end panel: expected at least 4 [E] meld markers, got %d. View:\n%s",
+			c, view)
 	}
 }
 
@@ -2459,9 +2571,9 @@ func TestRenderOpponentMeldsZeroMeldCase(t *testing.T) {
 	m := NewWithGame(UnicodeRenderer{}, g)
 
 	for _, seat := range []game.Seat{game.SeatEast, game.SeatNorth, game.SeatWest} {
-		if got := m.renderOpponentMelds(seat, kamichaZoneWidth); got != "" {
+		if got := m.renderOpponentMelds(seat, defaultKamiZoneWidth); got != "" {
 			t.Errorf("renderOpponentMelds(%v, %d) with no melds = %q, want empty",
-				seat, kamichaZoneWidth, got)
+				seat, defaultKamiZoneWidth, got)
 		}
 	}
 }
@@ -2479,13 +2591,13 @@ func TestRenderOpponentMeldsFitsOnOneLine(t *testing.T) {
 	})
 	m := NewWithGame(UnicodeRenderer{}, g)
 
-	out := m.renderOpponentMelds(game.SeatEast, kamichaZoneWidth)
+	out := m.renderOpponentMelds(game.SeatEast, defaultKamiZoneWidth)
 	if strings.Contains(out, "\n") {
 		t.Errorf("expected single-line output for 1 pon; got multi-line:\n%s", out)
 	}
-	if w := lipgloss.Width(out); w > kamichaZoneWidth {
+	if w := lipgloss.Width(out); w > defaultKamiZoneWidth {
 		t.Errorf("rendered width %d exceeds zone width %d. Output: %q",
-			w, kamichaZoneWidth, out)
+			w, defaultKamiZoneWidth, out)
 	}
 	r := UnicodeRenderer{}
 	p5Glyph := strings.Join(r.Tile(tile.Tile{ID: tile.P5}), "\n")
@@ -2514,15 +2626,15 @@ func TestRenderOpponentMeldsWrapsWhenTooWide(t *testing.T) {
 	})
 	m := NewWithGame(UnicodeRenderer{}, g)
 
-	out := m.renderOpponentMelds(game.SeatEast, kamichaZoneWidth)
+	out := m.renderOpponentMelds(game.SeatEast, defaultKamiZoneWidth)
 	lines := strings.Split(out, "\n")
 	if len(lines) != 2 {
 		t.Fatalf("expected 2 lines after wrap; got %d. Output:\n%s", len(lines), out)
 	}
 	for i, line := range lines {
-		if w := lipgloss.Width(line); w > kamichaZoneWidth {
+		if w := lipgloss.Width(line); w > defaultKamiZoneWidth {
 			t.Errorf("line %d width %d exceeds zone width %d. Line: %q",
-				i, w, kamichaZoneWidth, line)
+				i, w, defaultKamiZoneWidth, line)
 		}
 	}
 }
@@ -2541,7 +2653,7 @@ func TestRenderOpponentMeldsTruncatesWithKMore(t *testing.T) {
 	}
 	m := NewWithGame(UnicodeRenderer{}, g)
 
-	out := m.renderOpponentMelds(game.SeatEast, kamichaZoneWidth)
+	out := m.renderOpponentMelds(game.SeatEast, defaultKamiZoneWidth)
 	lines := strings.Split(out, "\n")
 	if len(lines) != 3 {
 		t.Fatalf("expected 3 lines (2 ankans + +K more); got %d. Output:\n%s",
@@ -2645,13 +2757,67 @@ func TestRenderHandWrapsMeldsWhenRowExceeds80Columns(t *testing.T) {
 		)
 	}
 	for line := range strings.SplitSeq(out, "\n") {
-		if w := lipgloss.Width(line); w > targetWidth {
+		if w := lipgloss.Width(line); w > defaultTierWidth {
 			t.Errorf(
-				"rendered line width %d exceeds targetWidth %d. Line: %q",
+				"rendered line width %d exceeds Default-tier width %d. Line: %q",
 				w,
-				targetWidth,
+				defaultTierWidth,
 				line,
 			)
 		}
+	}
+}
+
+// TestBotTickDuringHumanDiscardDoesNotAutoDiscard reproduces the user-reported
+// "auto-discard while navigating" symptom. If a BotTickMsg ever arrives while
+// state is StateAwaitingDiscard{HumanSeat}, handleBotTick must not run the bot
+// discard logic on the human's hand.
+func TestBotTickDuringHumanDiscardDoesNotAutoDiscard(t *testing.T) {
+	g := game.New(7)
+	// Non-winning, non-tenpai 14-tile hand so the bot logic falls through
+	// past tsumo/riichi and into the regular discard path — matching the
+	// user-reported "auto-discard while navigating" symptom.
+	g.SetTestHand(game.SeatSouth, []tile.Tile{
+		{ID: tile.M1},
+		{ID: tile.M3},
+		{ID: tile.M5},
+		{ID: tile.M9},
+		{ID: tile.P2},
+		{ID: tile.P4},
+		{ID: tile.P7},
+		{ID: tile.S1},
+		{ID: tile.S6},
+		{ID: tile.S9},
+		{ID: tile.EastWind},
+		{ID: tile.SouthWind},
+		{ID: tile.WestWind},
+		{ID: tile.NorthWind},
+	})
+	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
+
+	m := NewWithGame(UnicodeRenderer{}, g)
+	preHandLen := len(m.Hand())
+	prePondLen := len(m.Pond(HumanSeat))
+
+	updated, _ := m.Update(BotTickMsg{})
+	mu := updated.(Model)
+
+	if got := len(mu.Pond(HumanSeat)); got != prePondLen {
+		t.Errorf(
+			"BotTickMsg during human's discard turn caused auto-discard: human pond grew %d -> %d",
+			prePondLen, got,
+		)
+	}
+	if got := len(mu.Hand()); got != preHandLen {
+		t.Errorf(
+			"BotTickMsg during human's discard turn shrunk human hand %d -> %d (auto-discard)",
+			preHandLen, got,
+		)
+	}
+	if st, ok := mu.GameState().(game.StateAwaitingDiscard); !ok || st.Player != game.SeatSouth {
+		t.Errorf(
+			"state after stale BotTickMsg = %T (player=%v), want StateAwaitingDiscard{SeatSouth}",
+			mu.GameState(), st.Player,
+		)
 	}
 }

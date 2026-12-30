@@ -4,10 +4,10 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
-	"github.com/benny123tw/mahjong-cli/internal/riichi/hand"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 )
 
@@ -34,10 +34,9 @@ type Game struct {
 	// Group C yaku detection (ippatsu, double riichi, chiihou).
 	callsHappened bool
 
-	// hasDiscarded[seat] flips true once the seat has made any discard, used
-	// alongside !callsHappened to detect Tenhou / Chiihou (dealer or
-	// non-dealer winning on their first uninterrupted draw).
-	hasDiscarded [numSeats]bool
+	// calledAway holds the discards that another seat called out of a pond.
+	// They still count for furiten and for the first-turn yaku.
+	calledAway [numSeats][]tile.Tile
 
 	// log accumulates a per-transition string trace consumed by
 	// golden-game tests. Format: one line per state transition or
@@ -53,30 +52,30 @@ type Game struct {
 
 	// Per-seat riichi state. riichiDeclared flips true on successful
 	// declaration; ippatsuLive tracks the open ippatsu window (closed by
-	// any call from any seat or by the declarer's own next draw);
-	// doubleRiichi flips true when declaration happens on the seat's
-	// first uninterrupted intake (no prior discards, no prior calls).
+	// any call from any seat or by the declarer's own next discard);
+	// doubleRiichi flips true when the seat declares on its first turn and
+	// nobody has called.
 	riichiDeclared [numSeats]bool
 	ippatsuLive    [numSeats]bool
 	doubleRiichi   [numSeats]bool
 
-	// Per-seat point totals. Initialized to 25000 in New(). The riichi
-	// deposit deducts 1000; ryuukyoku noten payments and agari payouts
-	// adjust further (payout integration ships with smart-ai).
+	// Per-seat point totals: 25000 in New(), the match totals in a match. A
+	// riichi deposit deducts 1000. Match applies the payout of the round.
 	scores [numSeats]int
 
-	// Per-seat temporary furiten. Armed when the seat passes on a discard
-	// that completes a winning shape on their hand; cleared on the seat's
-	// next own draw. Distinct from permanent furiten (own pond contains a
-	// machi tile), which is recomputed from g.discards on every IsFuriten
-	// call. Both flow into IsFuriten with OR semantics.
+	// riichiSticks counts the 1000-point sticks on the table, including the
+	// ones left over from earlier hands of the match.
+	riichiSticks int
+
+	// Per-seat furiten from a missed win. Armed when the seat passes on a
+	// tile that completes its hand. The seat's next draw clears it, unless
+	// the seat is in riichi. IsFuriten also looks at the seat's own discards.
 	tempFuriten [numSeats]bool
 
 	// Per-seat flag tracking whether the seat's most recent intake was a
 	// rinshan replacement tile (drawn after declaring kan). When true,
 	// `contextForWin` populates `calc.Context.Rinshan = true` for the
-	// rinshan kaihou yaku check. Cleared on the seat's next discard
-	// (without tsumo) or on any successful pon/chi call.
+	// rinshan kaihou yaku check. Cleared on the seat's next discard.
 	lastDrawWasRinshan [numSeats]bool
 }
 
@@ -236,7 +235,7 @@ func (g *Game) Melds(s Seat) []Meld {
 // know live-remaining counts; the TUI never mutates).
 func (g *Game) Wall() *Wall { return g.wall }
 
-// RoundWind returns the round-wind tile ID. East-only round in v1.
+// RoundWind returns the round-wind tile ID.
 func (g *Game) RoundWind() uint8 { return g.roundWind }
 
 // DoraIndicators returns the revealed dora indicator tiles.
@@ -258,7 +257,7 @@ func (g *Game) Step(in Input) (Event, error) {
 		return g.stepFromAwaitingClaims(s, in)
 	case StateAwaitingChankan:
 		return g.stepFromAwaitingChankan(s, in)
-	case StateRoundOver, StateGameOver:
+	case StateRoundOver:
 		return nil, ErrRoundOver
 	}
 	return nil, fmt.Errorf("game: unhandled state %T", g.state)
@@ -275,24 +274,27 @@ var ErrRoundOver = errors.New("game: round already over")
 // ErrIllegalDiscard is returned when InputDiscard.Index is out of range.
 var ErrIllegalDiscard = errors.New("game: illegal discard index")
 
+// ErrNotWinning is returned when a seat declares a win without a winning shape.
+var ErrNotWinning = errors.New("game: not a winning hand")
+
 // ErrYakulessWin is returned when InputDeclareTsumo / InputDeclareRon would
 // award a winning shape with no yaku — the spec's "yakuless win is not
 // allowed" rule keeps the player in their current state.
 var ErrYakulessWin = errors.New("game: winning shape has no yaku")
 
-// ErrIllegalRiichi is returned when InputDiscard{Riichi: true} fails any of
-// the four preconditions: hand is open, score < 1000, wall has < 4 tiles,
-// or post-discard hand is not tenpai.
-var ErrIllegalRiichi = errors.New("game: illegal riichi declaration")
+// ErrIllegalRiichi is wrapped by every error that rejects
+// InputDiscard{Riichi: true}. The error text names the failed condition.
+var ErrIllegalRiichi = errors.New("illegal riichi")
 
-// ErrFuritenRon is returned when a human ron claim is rejected because
-// the seat's machi tile appears in their own pond (permanent furiten).
+// ErrFuritenRon is returned when a ron claim is rejected because of furiten.
 var ErrFuritenRon = errors.New("game: ron blocked by furiten")
 
-// ErrIllegalKan is returned when a kan declaration fails any precondition:
-// no 4-of-a-kind for ankan, no 3-of-a-kind for minkan, no matching open
-// pon for shouminkan, declarer is in riichi, or the rinshan reserve is
-// exhausted (5th kan).
+// ErrIllegalClaim is returned when the winning pon or chi claim is not one of
+// the claimant's LegalClaims.
+var ErrIllegalClaim = errors.New("game: illegal claim")
+
+// ErrIllegalKan is returned when a kan is not one of the seat's SelfKans, or
+// when the winning minkan claim is not one of the claimant's LegalClaims.
 var ErrIllegalKan = errors.New("game: illegal kan declaration")
 
 func (g *Game) stepFromAwaitingDraw(s StateAwaitingDraw, in Input) (Event, error) {
@@ -306,116 +308,85 @@ func (g *Game) stepFromAwaitingDraw(s StateAwaitingDraw, in Input) (Event, error
 		g.state = StateRoundOver{Outcome: OutcomeRyuukyoku{TenpaiPlayers: tenpai}}
 		return EventNop{}, nil
 	}
-	g.hands[s.Player] = append(g.hands[s.Player], t)
-	g.tempFuriten[s.Player] = false
-	g.state = StateAwaitingDiscard(s)
+	g.receive(s.Player, t)
+	g.state = StateAwaitingDiscard{Player: s.Player}
 	g.logf("draw %s %s", seatName(s.Player), t)
 	return EventNop{}, nil
+}
+
+// receive adds a drawn tile to the hand. Outside riichi, a draw ends the furiten
+// of a missed win.
+func (g *Game) receive(s Seat, t tile.Tile) {
+	g.hands[s] = append(g.hands[s], t)
+	if !g.riichiDeclared[s] {
+		g.tempFuriten[s] = false
+	}
 }
 
 func (g *Game) stepFromAwaitingDiscard(s StateAwaitingDiscard, in Input) (Event, error) {
 	switch v := in.(type) {
 	case InputDeclareAnkan:
-		if g.riichiDeclared[s.Player] {
+		if !slices.Contains(g.SelfKans(s.Player), in) {
 			return nil, ErrIllegalKan
 		}
-		if err := g.declareAnkan(s.Player, v.TileID); err != nil {
-			return nil, err
-		}
+		g.declareAnkan(s.Player, v.TileID)
 		return EventNop{}, nil
 	case InputDeclareShouminkan:
-		if g.riichiDeclared[s.Player] {
+		if !slices.Contains(g.SelfKans(s.Player), in) {
 			return nil, ErrIllegalKan
 		}
-		if err := g.declareShouminkan(s.Player, v.TileID); err != nil {
+		g.declareShouminkan(s.Player, v.TileID)
+		return EventNop{}, nil
+	case InputDiscard:
+		if err := g.discard(s.Player, v); err != nil {
 			return nil, err
 		}
 		return EventNop{}, nil
-	case InputDiscard:
-		if v.Index < 0 || v.Index >= len(g.hands[s.Player]) {
-			return nil, ErrIllegalDiscard
-		}
-		// Riichi-restricted discard: a seat that has already declared
-		// riichi may only discard the just-drawn tile (rightmost slot).
-		// The riichi-declaring discard itself is the seat's own choice;
-		// every subsequent turn is forced to drawn-only.
-		if g.riichiDeclared[s.Player] && !v.Riichi &&
-			v.Index != len(g.hands[s.Player])-1 {
-			return nil, ErrIllegalDiscard
-		}
-		// Riichi declaration: validate the four preconditions first.
-		// On success we record the deposit + flags before the discard
-		// transition completes so doubleRiichi sees the pre-discard
-		// noPriorDiscards() / !callsHappened state.
-		var declareDoubleRiichi bool
-		if v.Riichi {
-			if err := g.validateRiichi(s.Player, v.Index); err != nil {
-				return nil, err
-			}
-			declareDoubleRiichi = !g.callsHappened && g.noPriorDiscards()
-		}
-		t := g.hands[s.Player][v.Index]
-		g.hands[s.Player] = append(g.hands[s.Player][:v.Index], g.hands[s.Player][v.Index+1:]...)
-		g.discards[s.Player] = append(g.discards[s.Player], t)
-		g.hasDiscarded[s.Player] = true
-		if s.Player == HumanSeat {
-			sortConcealed(g.hands[s.Player])
-		}
-		if v.Riichi {
-			g.scores[s.Player] -= 1000
-			g.riichiDeclared[s.Player] = true
-			g.ippatsuLive[s.Player] = true
-			g.doubleRiichi[s.Player] = declareDoubleRiichi
-			g.logf("riichi %s", seatName(s.Player))
-		} else if g.riichiDeclared[s.Player] {
-			// This is the seat's 2nd-or-later discard since declaring
-			// riichi (the declaration discard set v.Riichi=true and
-			// took the other branch). Their own non-tsumo turn passed,
-			// so ippatsu is no longer reachable for them.
-			g.ippatsuLive[s.Player] = false
-		}
-		g.logf("discard %s %s", seatName(s.Player), t)
-		// Discarding closes the rinshan-tsumo window for this seat.
-		g.lastDrawWasRinshan[s.Player] = false
-		g.state = StateAwaitingClaims{Discard: t, Discarder: s.Player}
-		return EventNop{}, nil
 	case InputDeclareTsumo:
-		// For a winning shape: concealed-hand tiles plus 3 tiles per open meld
-		// (kan contributes 3, the 4th is conceptual extra) must total 14.
-		hd := g.hands[s.Player]
-		if len(hd) == 0 {
-			return nil, ErrIllegalDiscard
+		win, err := g.tsumoWin(s.Player)
+		if err != nil {
+			return nil, err
 		}
-		winning := hd[len(hd)-1]
-		concealed := g.effectiveConcealed(s.Player)
-		if len(concealed) != 14 {
-			return nil, ErrIllegalDiscard
-		}
-		h := hand.Hand{
-			Concealed:   concealed,
-			Winning:     winning,
-			IsTsumo:     true,
-			Open:        g.IsHandOpen(s.Player),
-			CalledMelds: g.calledMeldsFor(s.Player),
-		}
-		ctx := g.contextForWin(s.Player, true)
-		result := calc.Analyze(h, ctx)
-		if result == nil {
-			// Yakuless win or invalid shape — keep player in current state.
-			return nil, ErrYakulessWin
-		}
-		g.lastDrawWasRinshan[s.Player] = false
-		g.logf("tsumo %s %s", seatName(s.Player), winning)
-		g.state = StateRoundOver{Outcome: OutcomeTsumo{
-			Winner: s.Player,
-			Tile:   winning,
-			Hand:   h,
-			Result: result,
-		}}
+		g.logf("tsumo %s %s", seatName(win.Winner), win.Tile)
+		g.state = StateRoundOver{Outcome: win}
 		return EventNop{}, nil
 	default:
 		return nil, ErrInvalidInputForState
 	}
+}
+
+func (g *Game) discard(s Seat, in InputDiscard) error {
+	last := len(g.hands[s]) - 1
+	if in.Index < 0 || in.Index > last {
+		return ErrIllegalDiscard
+	}
+	if in.Riichi {
+		if err := g.validateRiichi(s, in.Index); err != nil {
+			return err
+		}
+		g.scores[s] -= 1000
+		g.riichiSticks++
+		g.riichiDeclared[s] = true
+		g.ippatsuLive[s] = true
+		g.doubleRiichi[s] = g.isFirstTurn(s)
+		g.logf("riichi %s", seatName(s))
+	} else if g.riichiDeclared[s] {
+		if in.Index != last {
+			return ErrIllegalDiscard // only the drawn tile may go after riichi
+		}
+		g.ippatsuLive[s] = false
+	}
+
+	t := g.hands[s][in.Index]
+	g.hands[s] = slices.Delete(g.hands[s], in.Index, in.Index+1)
+	if s == HumanSeat {
+		sortConcealed(g.hands[s])
+	}
+	g.discards[s] = append(g.discards[s], t)
+	g.lastDrawWasRinshan[s] = false
+	g.logf("discard %s %s", seatName(s), t)
+	g.state = StateAwaitingClaims{Discard: t, Discarder: s, Riichi: in.Riichi}
+	return nil
 }
 
 func (g *Game) stepFromAwaitingClaims(s StateAwaitingClaims, in Input) (Event, error) {
@@ -423,260 +394,147 @@ func (g *Game) stepFromAwaitingClaims(s StateAwaitingClaims, in Input) (Event, e
 	if !ok {
 		return nil, ErrInvalidInputForState
 	}
-	// Temporary furiten: any non-discarder seat whose hand wins on the
-	// discard but did not submit a ron claim is locked out of ron until
-	// their next own draw. Yakuless winning shapes still arm — the rule
-	// is shape-based, not yaku-based.
-	for seat := range Seat(numSeats) {
-		if seat == s.Discarder {
-			continue
-		}
-		concealed := append([]tile.Tile(nil), g.hands[seat]...)
-		concealed = append(concealed, s.Discard)
-		if !hand.IsWinning(hand.Hand{Concealed: concealed}) {
-			continue
-		}
-		if claim, present := rc.Claims[seat]; present && claim.Kind == ClaimRon {
-			continue
-		}
-		g.tempFuriten[seat] = true
+	winner, kind, called := ResolveClaims(rc.Claims, s.Discarder)
+	if kind == ClaimRon {
+		return g.endByRon(winner, "ron")
 	}
-	winner, kind, ok := ResolveClaims(rc.Claims, s.Discarder)
-	if !ok {
-		g.state = StateAwaitingDraw{Player: s.Discarder.Next()}
-		return EventNop{}, nil
-	}
-	switch kind {
-	case ClaimRon:
-		// Furiten blocks ron for any seat with the machi tile in their
-		// own pond. The gate applies universally — humans and bots
-		// follow the same permanent-furiten rule. (Temporary furiten
-		// across opponent discards is still out of scope; that needs
-		// per-seat machi-passed tracking.)
-		if g.IsFuriten(winner) {
-			return nil, ErrFuritenRon
-		}
-		concealed := g.effectiveConcealed(winner)
-		concealed = append(concealed, s.Discard)
-		h := hand.Hand{
-			Concealed:   concealed,
-			Winning:     s.Discard,
-			IsTsumo:     false,
-			Open:        g.IsHandOpen(winner),
-			CalledMelds: g.calledMeldsFor(winner),
-		}
-		ctx := g.contextForWin(winner, false)
-		result := calc.Analyze(h, ctx)
-		if result == nil {
-			return nil, ErrYakulessWin
-		}
-		g.logf("ron %s from %s on %s", seatName(winner), seatName(s.Discarder), s.Discard)
-		g.state = StateRoundOver{Outcome: OutcomeRon{
-			Winner: winner,
-			Loser:  s.Discarder,
-			Tile:   s.Discard,
-			Hand:   h,
-			Result: result,
-		}}
-		return EventNop{}, nil
-	case ClaimPon:
-		// Move two copies of s.Discard from claimant's hand into a meld; the
-		// discarded tile becomes the third tile of the meld. Then the
-		// claimant becomes the active player and must discard.
-		if !g.consumeForPon(winner, s.Discard) {
-			return nil, fmt.Errorf(
-				"game: pon claim from seat %d cannot find two matching tiles",
-				winner,
-			)
-		}
-		g.melds[winner] = append(g.melds[winner], Meld{
-			Kind:  MeldPon,
-			Tiles: []tile.Tile{s.Discard, s.Discard, s.Discard},
-			From:  s.Discarder,
-		})
-		// Pop the discard from discarder's pond — it's been called.
-		g.popLastDiscard(s.Discarder)
-		g.callsHappened = true
-		// Any successful call breaks the ippatsu window for every seat
-		// currently in riichi (including the caller themselves, though
-		// they can't be in riichi if they're calling pon).
-		g.closeAllIppatsuWindows()
-		if winner == HumanSeat {
-			sortConcealed(g.hands[winner])
-		}
-		g.logf("pon %s from %s on %s", seatName(winner), seatName(s.Discarder), s.Discard)
-		g.state = StateAwaitingDiscard{Player: winner}
-		return EventNop{}, nil
-	case ClaimChi:
-		// Chi support shape: claimant must own two specific tiles named in
-		// the Claim. For the v1 minimal path, the resolver places the two
-		// tiles + discard into a meld with the resolver-supplied chi tiles.
+	if called {
 		c := rc.Claims[winner]
-		if !g.consumeForChi(winner, c.ChiTiles[0], c.ChiTiles[1]) {
-			return nil, fmt.Errorf(
-				"game: chi claim from seat %d cannot find tiles %d+%d",
-				winner,
-				c.ChiTiles[0],
-				c.ChiTiles[1],
-			)
+		if !g.LegalClaims(winner).allows(c) {
+			if kind == ClaimKan {
+				return nil, ErrIllegalKan
+			}
+			return nil, ErrIllegalClaim
 		}
-		g.melds[winner] = append(g.melds[winner], Meld{
-			Kind: MeldChi,
-			Tiles: []tile.Tile{
-				{ID: c.ChiTiles[0]}, {ID: c.ChiTiles[1]}, s.Discard,
-			},
-			From: s.Discarder,
-		})
-		g.popLastDiscard(s.Discarder)
-		g.callsHappened = true
-		g.closeAllIppatsuWindows()
-		if winner == HumanSeat {
-			sortConcealed(g.hands[winner])
-		}
-		g.logf("chi %s from %s on %s", seatName(winner), seatName(s.Discarder), s.Discard)
-		g.state = StateAwaitingDiscard{Player: winner}
-		return EventNop{}, nil
-	case ClaimKan:
-		// Minkan: claimant has exactly 3 of the discarded tile in hand.
-		// declareMinkan handles the meld + ippatsu + rinshan flow.
-		if err := g.declareMinkan(winner, s.Discard, s.Discarder); err != nil {
-			return nil, err
-		}
-		if winner == HumanSeat {
-			sortConcealed(g.hands[winner])
-		}
+		g.armFuriten()
+		g.call(winner, c, s)
 		return EventNop{}, nil
 	}
-	return nil, fmt.Errorf("game: unhandled claim kind %d", kind)
+	g.armFuriten()
+	g.state = StateAwaitingDraw{Player: s.Discarder.Next()}
+	return EventNop{}, nil
 }
 
-// stepFromAwaitingChankan resolves the chankan claim window opened by a
-// shouminkan declaration. Only InputResolveClaims with ClaimRon is honored;
-// pon/chi/kan claims in this state are ignored. On a successful chankan ron,
-// the round ends and the upgrade is NOT applied. On no ron (or all rons
-// rejected), the engine completes the shouminkan upgrade and runs afterKan.
+// stepFromAwaitingChankan resolves the claim window of a shouminkan. Only ron
+// counts here. Without one, the pon becomes a kan.
 func (g *Game) stepFromAwaitingChankan(s StateAwaitingChankan, in Input) (Event, error) {
 	rc, ok := in.(InputResolveClaims)
 	if !ok {
 		return nil, ErrInvalidInputForState
 	}
-	// Only ron is honored in a chankan window. Filter the claim map.
-	ronClaims := map[Seat]Claim{}
-	for seat, c := range rc.Claims {
-		if c.Kind == ClaimRon && seat != s.Declarer {
-			ronClaims[seat] = c
-		}
+	rons := maps.Clone(rc.Claims)
+	maps.DeleteFunc(rons, func(seat Seat, c Claim) bool {
+		return c.Kind != ClaimRon || seat == s.Declarer
+	})
+	if winner, _, ok := ResolveClaims(rons, s.Declarer); ok {
+		return g.endByRon(winner, "chankan")
 	}
-	if len(ronClaims) > 0 {
-		winner, _, _ := ResolveClaims(ronClaims, s.Declarer)
-		if g.IsFuriten(winner) {
-			return nil, ErrFuritenRon
-		}
-		concealed := g.effectiveConcealed(winner)
-		concealed = append(concealed, s.UpgradeTile)
-		h := hand.Hand{
-			Concealed:   concealed,
-			Winning:     s.UpgradeTile,
-			IsTsumo:     false,
-			Open:        g.IsHandOpen(winner),
-			CalledMelds: g.calledMeldsFor(winner),
-		}
-		ctx := g.contextForWin(winner, false)
-		result := calc.Analyze(h, ctx)
-		if result == nil {
-			return nil, ErrYakulessWin
-		}
-		g.logf("chankan %s from %s on %s", seatName(winner), seatName(s.Declarer), s.UpgradeTile)
-		g.state = StateRoundOver{Outcome: OutcomeRon{
-			Winner: winner,
-			Loser:  s.Declarer,
-			Tile:   s.UpgradeTile,
-			Hand:   h,
-			Result: result,
-		}}
-		return EventNop{}, nil
-	}
-	// No ron: complete the upgrade.
-	if err := g.completeShouminkan(s.Declarer, s.UpgradeTile); err != nil {
-		return nil, err
-	}
+	g.armFuriten()
+	g.completeShouminkan(s.Declarer, s.UpgradeTile.ID)
 	return EventNop{}, nil
 }
 
-// closeAllIppatsuWindows clears the ippatsu window for every riichi-declared
-// seat. Called from successful pon and chi branches: any call breaks ippatsu
-// for everyone currently in riichi.
-func (g *Game) closeAllIppatsuWindows() {
-	for seat := range Seat(numSeats) {
-		if g.riichiDeclared[seat] {
-			g.ippatsuLive[seat] = false
-		}
+func (g *Game) endByRon(winner Seat, verb string) (Event, error) {
+	win, err := g.ronWin(winner)
+	if err != nil {
+		return nil, err
+	}
+	if st, ok := g.state.(StateAwaitingClaims); ok && st.Riichi {
+		// A riichi only stands when nobody rons its discard.
+		g.scores[win.Loser] += 1000
+		g.riichiSticks--
+		g.riichiDeclared[win.Loser] = false
+	}
+	g.logf("%s %s from %s on %s", verb, seatName(winner), seatName(win.Loser), win.Tile)
+	g.state = StateRoundOver{Outcome: win}
+	return EventNop{}, nil
+}
+
+// armFuriten makes the seats that pass on a win furiten. It has to run while the
+// tile is still open for claims.
+func (g *Game) armFuriten() {
+	for _, s := range g.missedWins() {
+		g.tempFuriten[s] = true
 	}
 }
 
-func (g *Game) consumeForPon(s Seat, t tile.Tile) bool {
-	removed := 0
-	out := g.hands[s][:0]
-	for _, x := range g.hands[s] {
-		if removed < 2 && x.ID == t.ID {
-			removed++
-			continue
-		}
-		out = append(out, x)
+// call forms the meld of a legal pon, chi, or minkan claim. The caller must
+// discard next, without a draw except after a kan.
+func (g *Game) call(caller Seat, c Claim, s StateAwaitingClaims) {
+	id := s.Discard.ID
+	m := Meld{From: s.Discarder}
+	var fromHand []uint8
+	var verb string
+	switch c.Kind {
+	case ClaimChi:
+		m.Kind, verb, fromHand = MeldChi, "chi", c.ChiTiles[:]
+	case ClaimPon:
+		m.Kind, verb, fromHand = MeldPon, "pon", []uint8{id, id}
+	case ClaimKan:
+		m.Kind, verb, fromHand = MeldKan, "minkan", []uint8{id, id, id}
+		m.KanKind = KanMinkan
+	case ClaimPass, ClaimRon:
 	}
-	if removed < 2 {
-		return false
+	// The TUI marks the called tile by position: last in a chi, else first.
+	m.Tiles = g.take(caller, fromHand...)
+	if c.Kind == ClaimChi {
+		m.Tiles = append(m.Tiles, s.Discard)
+	} else {
+		m.Tiles = slices.Insert(m.Tiles, 0, s.Discard)
 	}
-	g.hands[s] = out
-	return true
+	g.melds[caller] = append(g.melds[caller], m)
+
+	pond := g.discards[s.Discarder]
+	g.discards[s.Discarder] = pond[:max(0, len(pond)-1)]
+	g.calledAway[s.Discarder] = append(g.calledAway[s.Discarder], s.Discard)
+
+	g.interrupt()
+	g.logf("%s %s from %s on %s", verb, seatName(caller), seatName(s.Discarder), s.Discard)
+	g.state = StateAwaitingDiscard{Player: caller, AfterCall: true}
+	if c.Kind == ClaimKan {
+		g.afterKan(caller)
+	}
 }
 
-func (g *Game) consumeForChi(s Seat, a, b uint8) bool {
-	hand := g.hands[s]
-	idxA, idxB := -1, -1
-	for i, x := range hand {
-		if idxA < 0 && x.ID == a {
-			idxA = i
-			continue
-		}
-		if idxB < 0 && x.ID == b {
-			idxB = i
-		}
+// take removes one tile for each ID from the seat's concealed hand and returns
+// the removed tiles, so that a red five stays red in the meld. The seat must
+// hold all of them.
+func (g *Game) take(s Seat, ids ...uint8) []tile.Tile {
+	taken := make([]tile.Tile, 0, len(ids))
+	for _, id := range ids {
+		i := slices.IndexFunc(g.hands[s], hasID(id))
+		taken = append(taken, g.hands[s][i])
+		g.hands[s] = slices.Delete(g.hands[s], i, i+1)
 	}
-	if idxA < 0 || idxB < 0 {
-		return false
+	if s == HumanSeat {
+		sortConcealed(g.hands[s])
 	}
-	if idxA > idxB {
-		idxA, idxB = idxB, idxA
-	}
-	hand = append(hand[:idxB], hand[idxB+1:]...)
-	hand = append(hand[:idxA], hand[idxA+1:]...)
-	g.hands[s] = hand
-	return true
+	return taken
 }
 
-func (g *Game) popLastDiscard(s Seat) {
-	d := g.discards[s]
-	if len(d) == 0 {
-		return
-	}
-	g.discards[s] = d[:len(d)-1]
+func hasID(id uint8) func(tile.Tile) bool {
+	return func(t tile.Tile) bool { return t.ID == id }
+}
+
+// interrupt records a call of any kind. It ends every ippatsu window and the
+// chance of a first-turn yaku.
+func (g *Game) interrupt() {
+	g.callsHappened = true
+	g.ippatsuLive = [numSeats]bool{}
 }
 
 // contextForWin builds a calc.Context for the given winning seat. Group C
 // flags are populated from game state:
 //   - Riichi: seat declared riichi this round.
 //   - Ippatsu: seat is in riichi and the ippatsu window is still open
-//     (closed by any call or by the seat's own next draw).
-//   - DoubleRiichi: seat declared riichi on their first uninterrupted intake
-//     (no prior discards anywhere, no prior calls).
+//     (closed by any call or by the seat's own next discard).
+//   - DoubleRiichi: seat declared riichi on its first turn, before any call.
 //   - Haitei: tsumo on the very last live-wall tile.
 //   - Houtei: ron on a discard that left the live wall empty.
-//   - Tenhou: dealer wins by tsumo with no calls and no prior discards.
-//   - Chiihou: non-dealer wins by tsumo with no calls and no prior discards
-//     by anyone (including the dealer).
-//
-// Rinshan / Chankan require kan support, deferred to add-kan-support.
+//   - Tenhou, Chiihou: the dealer or a non-dealer wins by tsumo on its first
+//     turn, before any call.
+//   - Rinshan: tsumo on the replacement tile of a kan.
+//   - Chankan: ron on the tile that is being added to a shouminkan.
 func (g *Game) contextForWin(winner Seat, isTsumo bool) calc.Context {
 	ctx := calc.Context{
 		SeatWind:     g.SeatWindFor(winner),
@@ -700,7 +558,7 @@ func (g *Game) contextForWin(winner Seat, isTsumo bool) calc.Context {
 			ctx.Chankan = true
 		}
 	}
-	if isTsumo && !g.callsHappened && g.noPriorDiscards() {
+	if isTsumo && g.isFirstTurn(winner) {
 		if winner == g.dealer {
 			ctx.Tenhou = true
 		} else {
@@ -710,29 +568,9 @@ func (g *Game) contextForWin(winner Seat, isTsumo bool) calc.Context {
 	return ctx
 }
 
-func (g *Game) noPriorDiscards() bool {
-	for seat := range Seat(numSeats) {
-		if g.hasDiscarded[seat] {
-			return false
-		}
-	}
-	return true
-}
-
-// tenpaiSeats returns the seats currently in tenpai (shanten == 0 with 13
-// concealed tiles). Used for ryuukyoku noten payment bookkeeping.
-func (g *Game) tenpaiSeats() []Seat {
-	var out []Seat
-	for seat := range Seat(numSeats) {
-		concealed := g.hands[seat]
-		if len(concealed) != 13 {
-			continue
-		}
-		if hand.Shanten(hand.Hand{Concealed: concealed}) == 0 {
-			out = append(out, seat)
-		}
-	}
-	return out
+// isFirstTurn reports whether the seat has not discarded and nobody has called.
+func (g *Game) isFirstTurn(s Seat) bool {
+	return !g.callsHappened && len(g.discards[s])+len(g.calledAway[s]) == 0
 }
 
 // testSetHand replaces a seat's hand wholesale (in-package test helper).
@@ -812,122 +650,11 @@ func (g *Game) SetTestMeld(s Seat, m Meld) {
 	g.melds[s] = append(g.melds[s], m)
 }
 
-// IsHandOpen reports whether the seat's hand has any called melds.
-func (g *Game) IsHandOpen(s Seat) bool {
-	return g.testOpen[s] || len(g.melds[s]) > 0
-}
-
-// effectiveConcealed returns a 14-tile-equivalent slice for use by
-// calc.Analyze: the seat's concealed hand plus 3 tiles per open meld
-// (pon/chi/kan). For kan melds the 4th tile is omitted — the
-// hand-decomposition view treats every meld as one set worth of three
-// tiles. Used by the tsumo and ron paths so wins with melds (including
-// ankan rinshan tsumo) decompose correctly.
-func (g *Game) effectiveConcealed(s Seat) []tile.Tile {
-	out := append([]tile.Tile(nil), g.hands[s]...)
-	for _, m := range g.melds[s] {
-		for i := 0; i < 3 && i < len(m.Tiles); i++ {
-			out = append(out, m.Tiles[i])
-		}
-	}
-	return out
-}
-
-// calledMeldsFor projects the seat's engine-side melds into the hand-package
-// view (`hand.CalledMeld`) used by kan-aware yaku detectors. The mapping is
-// fixed: pon → CalledPon, chi → CalledChi, ankan → CalledAnkan,
-// minkan → CalledMinkan, shouminkan → CalledShouminkan. BaseID is the meld's
-// first tile ID.
-func (g *Game) calledMeldsFor(s Seat) []hand.CalledMeld {
-	if len(g.melds[s]) == 0 {
-		return nil
-	}
-	out := make([]hand.CalledMeld, 0, len(g.melds[s]))
-	for _, m := range g.melds[s] {
-		var k hand.CalledKind
-		switch m.Kind {
-		case MeldPon:
-			k = hand.CalledPon
-		case MeldChi:
-			k = hand.CalledChi
-		case MeldKan:
-			switch m.KanKind {
-			case KanAnkan:
-				k = hand.CalledAnkan
-			case KanMinkan:
-				k = hand.CalledMinkan
-			case KanShouminkan:
-				k = hand.CalledShouminkan
-			default:
-				k = hand.CalledMinkan
-			}
-		}
-		out = append(out, hand.CalledMeld{Kind: k, BaseID: m.Tiles[0].ID})
-	}
-	return out
-}
-
-// Score returns the seat's current point total. Initialized to 25000 in
-// New(). Mutated by riichi-deposit deductions and (in a future change) by
-// agari payouts and ryuukyoku noten payments.
+// Score returns the seat's current point total, after any riichi deposit of
+// this round.
 func (g *Game) Score(s Seat) int { return g.scores[s] }
 
 // IsRiichiDeclared reports whether the seat has declared riichi in the
 // current round. Read by the TUI dispatcher to assemble the danger map
 // for danger-aware bot discards (genbutsu / suji safety).
 func (g *Game) IsRiichiDeclared(s Seat) bool { return g.riichiDeclared[s] }
-
-// IsFuriten reports whether the seat is in furiten — either permanent
-// (a machi tile sits in the seat's own pond) or temporary (a winning tile
-// was passed since the seat's last own draw, tracked by g.tempFuriten).
-// The two conditions are OR'd together. Returns false for non-tenpai
-// shapes (machi is undefined and the temp-furiten flag is meaningless
-// outside tenpai context).
-func (g *Game) IsFuriten(s Seat) bool {
-	if len(g.hands[s]) != 13 {
-		return false
-	}
-	if g.tempFuriten[s] {
-		return true
-	}
-	machi := hand.Machi(hand.Hand{Concealed: g.hands[s]})
-	if len(machi) == 0 {
-		return false
-	}
-	machiSet := make(map[uint8]struct{}, len(machi))
-	for _, id := range machi {
-		machiSet[id] = struct{}{}
-	}
-	for _, t := range g.discards[s] {
-		if _, ok := machiSet[t.ID]; ok {
-			return true
-		}
-	}
-	return false
-}
-
-// validateRiichi runs the four legality checks for a riichi declaration on
-// behalf of seat `s` discarding the tile at `index`. Returns ErrIllegalRiichi
-// when any check fails. Does not mutate state.
-func (g *Game) validateRiichi(s Seat, index int) error {
-	if g.IsHandOpen(s) {
-		return ErrIllegalRiichi
-	}
-	if g.scores[s] < 1000 {
-		return ErrIllegalRiichi
-	}
-	if g.wall.LiveRemaining() < 4 {
-		return ErrIllegalRiichi
-	}
-	// Build the post-discard 13-tile hand WITHOUT mutating state, then
-	// check shanten. The drawn-tile invariant means the human's index 13
-	// is at len-1, but riichi may also be declared on a non-rightmost
-	// tile (the player can sacrifice a sorted-hand tile to enter tenpai).
-	postDiscard := make([]tile.Tile, 0, len(g.hands[s])-1)
-	postDiscard = append(postDiscard, g.hands[s][:index]...)
-	postDiscard = append(postDiscard, g.hands[s][index+1:]...)
-	if hand.Shanten(hand.Hand{Concealed: postDiscard}) != 0 {
-		return ErrIllegalRiichi
-	}
-	return nil
-}

@@ -1,14 +1,16 @@
 package play
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
+	"github.com/benny123tw/mahjong-cli/internal/riichi/score"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 )
 
@@ -56,22 +58,20 @@ func (m Model) renderEndPanel() string {
 // breakdown for a ron or tsumo outcome. When `loser` is non-nil the
 // outcome is a ron and the discarder seat is named in the header;
 // otherwise the outcome is a tsumo and the header omits the from-seat
-// clause. Chankan-ron is detected by the presence of a "Chankan" yaku
-// in the result's match list (the engine sets `ctx.Chankan = true` for
-// chankan wins so the yaku evaluator emits this match).
+// clause.
 func (m Model) renderWinPanel(
 	winner game.Seat,
 	loser *game.Seat,
 	winTile tile.Tile,
 	result *calc.Result,
 ) string {
-	header := m.formatWinHeader(winner, loser, winTile, result)
+	header := m.formatWinHeader(winner, loser, winTile)
 	rows := []string{statusStyle.Render(header), ""}
-	rows = append(rows, m.renderRevealRows(winner, winTile)...)
+	rows = append(rows, m.renderRevealRows(winner, loser, winTile, m.isChankan())...)
 	rows = append(rows, "")
-	rows = append(rows, labelStyle.Render(formatYakuList(result)))
+	rows = append(rows, labelStyle.Render(formatYakuList(result, m.screenWidth())))
 	rows = append(rows, labelStyle.Render(formatTotals(result)))
-	rows = append(rows, labelStyle.Render(formatDeltasRow(
+	rows = append(rows, labelStyle.Render(m.deltasRow(
 		m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
 	)))
 	rows = append(rows, "", liveKeyStyle.Render(endPanelFooter))
@@ -85,7 +85,7 @@ func (m Model) renderRyuukyokuPanel(o game.OutcomeRyuukyoku) string {
 	tenpai := tenpaiSet(o.TenpaiPlayers)
 	rows := []string{statusStyle.Render("RYUUKYOKU"), ""}
 	for s := range game.Seat(4) {
-		row := m.renderSeatRow(s, false, tile.Tile{})
+		row := m.renderSeatRow(s, m.game.Hand(s), nil)
 		tag := "noten"
 		if tenpai[s] {
 			tag = "tenpai"
@@ -93,7 +93,7 @@ func (m Model) renderRyuukyokuPanel(o game.OutcomeRyuukyoku) string {
 		rows = append(rows, row+"  "+labelStyle.Render(tag))
 	}
 	rows = append(rows, "")
-	rows = append(rows, labelStyle.Render(formatDeltasRow(
+	rows = append(rows, labelStyle.Render(m.deltasRow(
 		m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
 	)))
 	rows = append(rows, "", liveKeyStyle.Render(endPanelFooter))
@@ -114,13 +114,12 @@ func (m Model) formatWinHeader(
 	winner game.Seat,
 	loser *game.Seat,
 	winTile tile.Tile,
-	result *calc.Result,
 ) string {
 	kind := "RON"
 	if loser == nil {
 		kind = "TSUMO"
 	}
-	if isChankanResult(result) {
+	if m.isChankan() {
 		kind = "CHANKAN RON"
 	}
 	tileStr := winTile.String()
@@ -133,73 +132,69 @@ func (m Model) formatWinHeader(
 	return fmt.Sprintf("%s — %s wins on %s", kind, seatLabel(winner), tileStr)
 }
 
-func isChankanResult(result *calc.Result) bool {
-	if result == nil {
-		return false
-	}
-	for _, y := range result.YakuMatches {
-		if y.Name == "Chankan" {
-			return true
-		}
-	}
-	return false
+// isChankan reports whether the hand ended with a ron on the tile of a kan.
+func (m Model) isChankan() bool {
+	st, _ := m.game.State().(game.StateRoundOver)
+	ron, _ := st.Outcome.(game.OutcomeRon)
+	return ron.Chankan
 }
 
-// renderRevealRows builds the four seat-rows of the win panel. The winner
-// row is prefixed with `winnerRowPrefix` and bold-styled; the winner's
-// winning tile is also bold-styled within the concealed-hand block.
-func (m Model) renderRevealRows(winner game.Seat, winTile tile.Tile) []string {
+// renderRevealRows builds the four seat-rows of the win panel. After a ron, the
+// winning tile is not in the winner's hand yet. After a chankan, it is still in
+// the hand of the seat that declared the kan.
+func (m Model) renderRevealRows(
+	winner game.Seat,
+	loser *game.Seat,
+	winTile tile.Tile,
+	chankan bool,
+) []string {
 	rows := make([]string, 0, 4)
 	for s := range game.Seat(4) {
-		isWinner := s == winner
-		var wt tile.Tile
-		if isWinner {
-			wt = winTile
+		tiles := slices.Clone(m.game.Hand(s))
+		if s == winner {
+			if loser != nil {
+				tiles = append(tiles, winTile)
+			}
+			rows = append(rows, m.renderSeatRow(s, tiles, &winTile))
+			continue
 		}
-		rows = append(rows, m.renderSeatRow(s, isWinner, wt))
+		if chankan && s == *loser {
+			if i := slices.Index(tiles, winTile); i >= 0 {
+				tiles = slices.Delete(tiles, i, i+1)
+			}
+		}
+		rows = append(rows, m.renderSeatRow(s, tiles, nil))
 	}
 	return rows
 }
 
-// renderSeatRow renders a single seat's row for the reveal panel: prefix
-// + label + face-up concealed hand (sorted) + open melds. When isWinner
-// is true the prefix and label are bold and the first occurrence of
-// `winTile` within the concealed hand is highlighted via focusedTileStyle.
-func (m Model) renderSeatRow(s game.Seat, isWinner bool, winTile tile.Tile) string {
-	prefix := nonWinnerRowPrefix
-	label := seatLabel(s)
-	if isWinner {
-		prefix = winnerRowPrefix
-		label = lipgloss.NewStyle().Bold(true).Render(label)
-		prefix = lipgloss.NewStyle().Bold(true).Render(prefix)
+// renderSeatRow renders one row of the reveal panel: label, face-up hand, and
+// open melds. winTile is nil unless the seat won. It marks the row and
+// highlights that tile.
+func (m Model) renderSeatRow(s game.Seat, tiles []tile.Tile, winTile *tile.Tile) string {
+	prefix, label := nonWinnerRowPrefix, seatLabel(s)
+	if winTile != nil {
+		bold := lipgloss.NewStyle().Bold(true)
+		prefix, label = bold.Render(winnerRowPrefix), bold.Render(label)
 	}
-	hand := m.renderSeatHand(s, isWinner, winTile)
-	melds := m.renderOpenMeldsForSeat(s)
-	parts := []string{prefix + label, "  ", hand}
-	if melds != "" {
+	parts := []string{prefix + label, "  ", m.renderSeatHand(tiles, winTile)}
+	if melds := m.renderOpenMeldsForSeat(s); melds != "" {
 		parts = append(parts, "  ", melds)
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, parts...)
 }
 
-// renderSeatHand renders the seat's concealed hand face-up, sorted by
-// tile-ID for consistent display across seats. When isWinner is true,
-// the first index whose tile-ID matches winTile.ID is highlighted via
-// focusedTileStyle to mark the winning tile.
-func (m Model) renderSeatHand(s game.Seat, isWinner bool, winTile tile.Tile) string {
-	hand := append([]tile.Tile{}, m.game.Hand(s)...)
-	sort.Slice(hand, func(i, j int) bool { return hand[i].ID < hand[j].ID })
+// renderSeatHand renders the tiles face-up, sorted by ID. It highlights one
+// tile that equals winTile.
+func (m Model) renderSeatHand(tiles []tile.Tile, winTile *tile.Tile) string {
+	tiles = slices.Clone(tiles)
+	slices.SortStableFunc(tiles, func(a, b tile.Tile) int { return cmp.Compare(a.ID, b.ID) })
 	winIdx := -1
-	if isWinner {
-		for i, t := range hand {
-			if t.ID == winTile.ID {
-				winIdx = i
-				break
-			}
-		}
+	if winTile != nil {
+		winIdx = slices.Index(tiles, *winTile)
 	}
-	cells := make([]string, 0, len(hand))
-	for i, t := range hand {
+	cells := make([]string, 0, len(tiles))
+	for i, t := range tiles {
 		block := strings.Join(m.renderer.Tile(t), "\n")
 		if i == winIdx {
 			block = focusedTileStyle.Render(block)
@@ -209,29 +204,34 @@ func (m Model) renderSeatHand(s game.Seat, isWinner bool, winTile tile.Tile) str
 	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
 }
 
-// formatYakuList builds the compact `Yaku: <name1> <han1> · <name2> <han2>`
-// line for the win panel. Returns `Yaku: (none)` only when the result has
-// no yaku matches, which is unreachable for a winning hand under riichi
-// rules but kept defensively.
-func formatYakuList(result *calc.Result) string {
-	if result == nil || len(result.YakuMatches) == 0 {
+// formatYakuList lists the yaku, the dora, and their han, in lines of at most
+// width columns. A yakuman has a fixed value, so its han are left out.
+func formatYakuList(r *calc.Result, width int) string {
+	if r == nil || len(r.YakuMatches) == 0 {
 		return "Yaku: (none)"
 	}
-	parts := make([]string, 0, len(result.YakuMatches))
-	for _, y := range result.YakuMatches {
-		parts = append(parts, fmt.Sprintf("%s %d", y.Name, y.Han))
+	var parts []string
+	for _, y := range r.YakuMatches {
+		if r.Award.Tier == score.TierYakuman {
+			parts = append(parts, y.Name)
+		} else {
+			parts = append(parts, fmt.Sprintf("%s %d", y.Name, y.Han))
+		}
 	}
-	return "Yaku: " + strings.Join(parts, " · ")
+	if r.DoraHan > 0 {
+		parts = append(parts, fmt.Sprintf("Dora %d", r.DoraHan))
+	}
+	parts[0] = "Yaku: " + parts[0]
+	return strings.Join(pack(parts, " · ", width), "\n")
 }
 
-// formatTotals renders the `Han N · Fu M · Base K` line. Yakuman hands
-// have han=0 in `Result.Han` (the tier indicates yakuman); the renderer
-// still shows `Han 0` faithfully because the yaku list above carries the
-// yakuman name (e.g., `Suuankou yakuman`).
-func formatTotals(result *calc.Result) string {
-	if result == nil {
+// formatTotals renders the numbers that lead to the points.
+func formatTotals(r *calc.Result) string {
+	switch {
+	case r == nil:
 		return "Han 0 · Fu 0 · Base 0"
+	case r.Award.Tier == score.TierYakuman:
+		return fmt.Sprintf("Yakuman · Base %d", r.Award.Base)
 	}
-	return fmt.Sprintf("Han %d · Fu %d · Base %d",
-		result.Han, result.Fu, result.Award.Base)
+	return fmt.Sprintf("Han %d · Fu %d · Base %d", r.Han, r.Fu, r.Award.Base)
 }

@@ -139,6 +139,12 @@ func (w *Wall) LiveRemaining() int {
 // maxKansPerRound is the standard riichi cap on kan declarations per hand.
 const maxKansPerRound = 4
 
+// KanAvailable reports whether another kan can be completed this round. It
+// needs a replacement tile, and it is not allowed on the last live tile.
+func (w *Wall) KanAvailable() bool {
+	return w.kansDrawn < maxKansPerRound && w.LiveRemaining() > 0
+}
+
 // RinshanDraw pulls a replacement tile from the dead wall after a kan
 // declaration. The tile is taken from a fixed slot reserved for rinshan
 // (does not consume from the live wall — `LiveRemaining()` is unchanged).

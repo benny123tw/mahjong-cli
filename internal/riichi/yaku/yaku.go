@@ -20,10 +20,6 @@ type Context struct {
 	// Group C situational flags. The game loop populates these at win-check
 	// time. Detectors read each flag directly; the game loop is responsible
 	// for the timing rules (e.g., clearing Ippatsu on any intervening call).
-	//
-	// Rinshan and Chankan ship in v1 but are never set to true because kan
-	// is unsupported. Their detectors exist so add-kan-support wires them in
-	// without engine changes.
 	Ippatsu      bool
 	Haitei       bool
 	Houtei       bool
@@ -51,6 +47,7 @@ func Detectors() []Detector {
 		detectDoubleRiichi,
 		detectIppatsu,
 		detectMenzenTsumo,
+		detectChiitoitsu,
 		detectPinfu,
 		detectTanyao,
 		detectYakuhai,
@@ -91,8 +88,7 @@ func Detectors() []Detector {
 func kanCount(h hand.Hand) int {
 	n := 0
 	for _, cm := range h.CalledMelds {
-		switch cm.Kind {
-		case hand.CalledAnkan, hand.CalledMinkan, hand.CalledShouminkan:
+		if cm.IsKan() {
 			n++
 		}
 	}
@@ -113,157 +109,52 @@ func detectSuukantsu(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 	return []Match{{Name: "Suukantsu", Han: 13, IsYakuman: true}}
 }
 
-// suuankouTripletConcealed determines whether the triplet at base ID `B`
-// counts as concealed for suuankou. A called pon/minkan/shouminkan at B
-// makes it open; an ankan at B keeps it concealed; no called meld at B
-// means the triplet was formed from concealed tiles. Additionally, when
-// the win is by ron on a tile equal to B AND the wait is shanpon (pair
-// base != B), the triplet is downgraded to open per riichi convention.
-func suuankouTripletConcealed(b uint8, h hand.Hand, pairBase uint8) bool {
-	for _, cm := range h.CalledMelds {
-		if cm.BaseID != b {
-			continue
-		}
-		switch cm.Kind {
-		case hand.CalledPon, hand.CalledMinkan, hand.CalledShouminkan:
-			return false
+// concealedTriplets counts the triplets that count as concealed at agari.
+func concealedTriplets(d hand.Decomposition, h hand.Hand) int {
+	n := 0
+	for _, m := range d.Sets() {
+		if m.Kind == hand.MeldTriplet && d.TripletConcealed(m, h) {
+			n++
 		}
 	}
-	if !h.IsTsumo && h.Winning.ID == b && b != pairBase {
-		return false
-	}
-	return true
+	return n
 }
 
 func detectSuuankou(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
-	if d.Form != hand.FormStandard {
-		return nil
-	}
-	pairBase := d.Pair().Base
-	concealedTriplets := 0
-	for _, m := range d.Sets() {
-		if m.Kind != hand.MeldTriplet {
-			return nil
-		}
-		if suuankouTripletConcealed(m.Base, h, pairBase) {
-			concealedTriplets++
-		}
-	}
-	if concealedTriplets != 4 {
+	if concealedTriplets(d, h) != 4 {
 		return nil
 	}
 	return []Match{{Name: "Suuankou", Han: 13, IsYakuman: true}}
 }
 
+// supersededBy maps a yaku to the more valuable yaku that replaces it when
+// both match the same decomposition.
+var supersededBy = map[string]string{
+	"Iipeikou":    "Ryanpeikou",
+	"Riichi":      "Double riichi",
+	"Sanankou":    "Suuankou",
+	"Shousuushii": "Daisuushii",
+}
+
 // Evaluate runs every detector and returns the matched yaku for one
 // decomposition. Two cross-cutting rules are applied after detection:
+//   - A yaku is dropped when the yaku that supersedes it also matches.
 //   - If any yakuman matches, non-yakuman yaku are dropped.
-//   - Ryanpeikou supersedes Iipeikou (when both match the same decomposition,
-//     iipeikou is dropped).
 func Evaluate(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 	var all []Match
 	for _, det := range Detectors() {
 		all = append(all, det(d, h, ctx)...)
 	}
 
-	hasRyanpeikou := false
-	for _, m := range all {
-		if m.Name == "Ryanpeikou" {
-			hasRyanpeikou = true
-			break
-		}
-	}
-	if hasRyanpeikou {
-		filtered := all[:0]
-		for _, m := range all {
-			if m.Name == "Iipeikou" {
-				continue
-			}
-			filtered = append(filtered, m)
-		}
-		all = filtered
-	}
-
-	// Double riichi supersedes Riichi: when both match the same evaluation,
-	// drop the regular riichi line.
-	hasDoubleRiichi := false
-	for _, m := range all {
-		if m.Name == "Double riichi" {
-			hasDoubleRiichi = true
-			break
-		}
-	}
-	if hasDoubleRiichi {
-		filtered := all[:0]
-		for _, m := range all {
-			if m.Name == "Riichi" {
-				continue
-			}
-			filtered = append(filtered, m)
-		}
-		all = filtered
-	}
-
-	// Suuankou supersedes Sanankou: when both match the same evaluation,
-	// drop the sanankou line. The yakuman filter below would also drop
-	// sanankou (suuankou is yakuman, sanankou is not), but the explicit
-	// rule mirrors the ryanpeikou/double-riichi supersession blocks and
-	// stays correct if the yakuman filter is later relaxed.
-	hasSuuankou := false
-	for _, m := range all {
-		if m.Name == "Suuankou" {
-			hasSuuankou = true
-			break
-		}
-	}
-	if hasSuuankou {
-		filtered := all[:0]
-		for _, m := range all {
-			if m.Name == "Sanankou" {
-				continue
-			}
-			filtered = append(filtered, m)
-		}
-		all = filtered
-	}
-
-	// Daisuushii supersedes Shousuushii: when both match the same evaluation,
-	// drop the shousuushii line. Same defensive pattern as suuankou-sanankou.
-	hasDaisuushii := false
-	for _, m := range all {
-		if m.Name == "Daisuushii" {
-			hasDaisuushii = true
-			break
-		}
-	}
-	if hasDaisuushii {
-		filtered := all[:0]
-		for _, m := range all {
-			if m.Name == "Shousuushii" {
-				continue
-			}
-			filtered = append(filtered, m)
-		}
-		all = filtered
-	}
-
+	matched := make(map[string]bool, len(all))
 	hasYakuman := false
 	for _, m := range all {
-		if m.IsYakuman {
-			hasYakuman = true
-			break
-		}
+		matched[m.Name] = true
+		hasYakuman = hasYakuman || m.IsYakuman
 	}
-	if !hasYakuman {
-		return all
-	}
-	kept := all[:0]
-	for _, m := range all {
-		if m.IsYakuman {
-			kept = append(kept, m)
-		}
-	}
-	return kept
+	return slices.DeleteFunc(all, func(m Match) bool {
+		return matched[supersededBy[m.Name]] || (hasYakuman && !m.IsYakuman)
+	})
 }
 
 func detectKokushi(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
@@ -278,6 +169,18 @@ func detectRiichi(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 		return []Match{{Name: "Riichi", Han: 1}}
 	}
 	return nil
+}
+
+// detectChiitoitsu awards the seven-pairs yaku (2 han, always concealed).
+// The decomposer already validates the seven-distinct-pairs shape and tags it
+// FormChiitoitsu, so this detector is a one-line form check. Without it a
+// plain seven-pairs hand scores zero structural han and the engine rejects it
+// as a yakuless win.
+func detectChiitoitsu(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
+	if d.Form != hand.FormChiitoitsu {
+		return nil
+	}
+	return []Match{{Name: "Chiitoitsu", Han: 2}}
 }
 
 func detectMenzenTsumo(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
@@ -558,7 +461,7 @@ func detectHonroutou(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 }
 
 func detectChanta(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
-	if d.Form == hand.FormKokushi {
+	if !hasSequence(d) {
 		return nil
 	}
 	if !handContainsHonor(h) {
@@ -566,9 +469,6 @@ func detectChanta(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 	}
 	if !everyMeldHasYaochuhai(d) {
 		return nil
-	}
-	if d.Form == hand.FormChiitoitsu {
-		return []Match{{Name: "Chanta", Han: 2}}
 	}
 	han := 2
 	if h.Open {
@@ -578,7 +478,7 @@ func detectChanta(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 }
 
 func detectJunchan(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
-	if d.Form == hand.FormKokushi {
+	if !hasSequence(d) {
 		return nil
 	}
 	if handContainsHonor(h) {
@@ -586,9 +486,6 @@ func detectJunchan(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 	}
 	if !everyMeldHasTerminal(d) {
 		return nil
-	}
-	if d.Form == hand.FormChiitoitsu {
-		return []Match{{Name: "Junchan", Han: 3}}
 	}
 	han := 3
 	if h.Open {
@@ -600,26 +497,7 @@ func detectJunchan(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 // --- Group A: meld-shape detectors (sanankou, sanshoku doukou, shousangen, ryanpeikou).
 
 func detectSanankou(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
-	if d.Form != hand.FormStandard {
-		return nil
-	}
-	concealedTriplets := 0
-	for _, m := range d.Sets() {
-		if m.Kind != hand.MeldTriplet {
-			continue
-		}
-		if h.Open {
-			continue
-		}
-		// Ron on a shanpon completion: the winning tile is in this triplet AND
-		// the win was ron (not tsumo). That triplet is treated as open for
-		// sanankou-counting purposes.
-		if !h.IsTsumo && m.Base == h.Winning.ID {
-			continue
-		}
-		concealedTriplets++
-	}
-	if concealedTriplets < 3 {
+	if concealedTriplets(d, h) < 3 {
 		return nil
 	}
 	return []Match{{Name: "Sanankou", Han: 2}}
@@ -677,25 +555,19 @@ func detectRyanpeikou(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 	if d.Form != hand.FormStandard || h.Open {
 		return nil
 	}
-	sets := d.Sets()
-	for _, m := range sets {
-		if m.Kind != hand.MeldSequence {
-			return nil
-		}
-	}
-	// Count sequence-base occurrences. Ryanpeikou requires exactly two distinct
-	// bases each appearing twice (two iipeikou shapes).
 	counts := map[uint8]int{}
-	for _, m := range sets {
-		counts[m.Base]++
-	}
-	if len(counts) != 2 {
-		return nil
-	}
-	for _, c := range counts {
-		if c != 2 {
-			return nil
+	for _, m := range d.Sets() {
+		if m.Kind == hand.MeldSequence {
+			counts[m.Base]++
 		}
+	}
+	// One sequence four times also makes two pairs of sequences.
+	pairs := 0
+	for _, c := range counts {
+		pairs += c / 2
+	}
+	if pairs < 2 {
+		return nil
 	}
 	return []Match{{Name: "Ryanpeikou", Han: 3}}
 }
@@ -709,6 +581,14 @@ func handContainsHonor(h hand.Hand) bool {
 		}
 	}
 	return false
+}
+
+// hasSequence reports whether the hand has a sequence. Without one, a hand of
+// terminals and honors is honroutou or chinroutou, not chanta or junchan.
+func hasSequence(d hand.Decomposition) bool {
+	return slices.ContainsFunc(d.Sets(), func(m hand.Meld) bool {
+		return m.Kind == hand.MeldSequence
+	})
 }
 
 func everyMeldHasYaochuhai(d hand.Decomposition) bool {
@@ -931,39 +811,22 @@ func detectRyuuiisou(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
 }
 
 func detectChuurenPoutou(d hand.Decomposition, h hand.Hand, ctx Context) []Match {
-	if d.Form != hand.FormStandard {
-		return nil
-	}
-	if h.Open || len(h.CalledMelds) > 0 {
-		return nil
-	}
-	if len(h.Concealed) != 14 {
-		return nil
-	}
-	// All tiles must share a single numeric suit. Determine the suit from
-	// the first tile and bail on any honor or off-suit tile.
-	if h.Concealed[0].IsHonor() {
+	if d.Form != hand.FormStandard || h.Open || len(h.CalledMelds) > 0 {
 		return nil
 	}
 	suit := h.Concealed[0].Suit()
-	for _, t := range h.Concealed[1:] {
+	var spare [10]int // tiles of each rank beyond the 1112345678999 pattern
+	for rank := 1; rank <= 9; rank++ {
+		spare[rank] = -1
+	}
+	spare[1], spare[9] = -3, -3
+	for _, t := range h.Concealed {
 		if t.IsHonor() || t.Suit() != suit {
 			return nil
 		}
+		spare[t.Rank()]++
 	}
-	// Per-rank counts in the suit (ranks 1..9).
-	var counts [10]int
-	for _, t := range h.Concealed {
-		counts[t.Rank()]++
-	}
-	// Subtract one occurrence of the winning tile's rank to get the
-	// remaining 13 tiles. They must form 1-1-1-2-3-4-5-6-7-8-9-9-9.
-	if h.Winning.Suit() != suit {
-		return nil
-	}
-	counts[h.Winning.Rank()]--
-	want := [10]int{0, 3, 1, 1, 1, 1, 1, 1, 1, 3}
-	if counts != want {
+	if slices.Min(spare[:]) < 0 {
 		return nil
 	}
 	return []Match{{Name: "Chuuren poutou", Han: 13, IsYakuman: true}}

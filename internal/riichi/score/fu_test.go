@@ -131,3 +131,65 @@ func TestFu_RoundUp32To40(t *testing.T) {
 		t.Errorf("Fu rounds 32 → %d, want 40", got)
 	}
 }
+
+func TestFu_PinfuRonIgnoresOtherReadingsOfTheWait(t *testing.T) {
+	// 5m completes 5m6m7m as a two-sided wait and 4m5m6m as a closed wait.
+	// Pinfu needs the two-sided reading, so the closed wait adds no fu.
+	h := mustParseHand(t, "4m5m6m5m6m7m2p3p4p6s7s8s9s9s", "5m")
+	ctx := ctxEastEast()
+	ctx.IsPinfu = true
+	if got := Fu(standardDecomp(t, h), h, ctx); got != 30 {
+		t.Errorf("Fu(pinfu ron) = %d, want 30", got)
+	}
+}
+
+func TestFu_TripletCompletedByRonIsOpen(t *testing.T) {
+	// 20 + 10 (menzen ron) + 4 (1z by ron) + 4 (5p) + 2 (dragon pair) = 40.
+	h := mustParseHand(t, "1m2m3m4s5s6s5p5p5p1z1z1z5z5z", "1z")
+	if got := Fu(standardDecomp(t, h), h, ctxEastEast()); got != 40 {
+		t.Errorf("Fu(shanpon ron) = %d, want 40", got)
+	}
+}
+
+func TestFu_Kans(t *testing.T) {
+	// 1m2m3m + 4s5s6s + kan + 7p8p9p + 2p2p, ron on 4s (two-sided wait).
+	cases := []struct {
+		name string
+		bag  string
+		id   uint8
+		kind hand.CalledKind
+		open bool
+		want int
+	}{
+		{"open pon of simples 20+2", "5p5p5p", tile.P5, hand.CalledPon, true, 30},
+		{"open kan of simples 20+8", "5p5p5p", tile.P5, hand.CalledMinkan, true, 30},
+		{"open kan of honors 20+16", "4z4z4z", tile.NorthWind, hand.CalledShouminkan, true, 40},
+		{"ankan of simples 30+16", "5p5p5p", tile.P5, hand.CalledAnkan, false, 50},
+		{"ankan of honors 30+32", "4z4z4z", tile.NorthWind, hand.CalledAnkan, false, 70},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := mustParseHand(t, "1m2m3m4s5s6s7p8p9p2p2p"+c.bag, "4s")
+			h.Open = c.open
+			h.CalledMelds = []hand.CalledMeld{{Kind: c.kind, BaseID: c.id}}
+			if got := Fu(standardDecomp(t, h), h, ctxEastEast()); got != c.want {
+				t.Errorf("Fu = %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
+func TestFu_WaitIsNeverInsideACalledMeld(t *testing.T) {
+	// The called chi 4s5s6s holds a 5s, but the win completes 5s6s7s from 6s7s.
+	// 20 + 16 (open honor kan) + 2 (open 5p) + 2 (dragon pair) = 40.
+	h := mustParseHand(t, "4s5s6s5s6s7s4z4z4z5p5p5p5z5z", "5s")
+	h.Open = true
+	h.CalledMelds = []hand.CalledMeld{
+		{Kind: hand.CalledChi, BaseID: tile.S4},
+		{Kind: hand.CalledMinkan, BaseID: tile.NorthWind},
+		{Kind: hand.CalledPon, BaseID: tile.P5},
+	}
+	if got := Fu(standardDecomp(t, h), h, ctxEastEast()); got != 40 {
+		t.Errorf("Fu = %d, want 40", got)
+	}
+}

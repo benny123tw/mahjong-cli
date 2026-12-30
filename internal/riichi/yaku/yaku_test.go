@@ -214,6 +214,34 @@ func TestYaku_Iipeikou_NotInChiitoitsu(t *testing.T) {
 	}
 }
 
+func TestYaku_Chiitoitsu(t *testing.T) {
+	// A pure seven-pairs hand with no overlapping yaku (mixed suits so no
+	// honitsu; contains 8m/9s/East so not tanyao). Without the chiitoitsu
+	// detector this scores zero structural han and the win is rejected as
+	// yakuless.
+	h := mustHand(t, "2m2m5m5m8m8m3p3p6p6p9s9s1z1z", "1z")
+	decomps := hand.Decompose(h)
+	found := false
+	for _, d := range decomps {
+		if d.Form != hand.FormChiitoitsu {
+			continue
+		}
+		found = true
+		ms := Evaluate(d, h, southEastCtx())
+		if !haveYaku(ms, "Chiitoitsu") {
+			t.Errorf("Chiitoitsu yaku missing; got %v", ms)
+		}
+		for _, m := range ms {
+			if m.Name == "Chiitoitsu" && m.Han != 2 {
+				t.Errorf("Chiitoitsu han = %d, want 2", m.Han)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("expected a chiitoitsu decomposition for this hand")
+	}
+}
+
 func TestYaku_Toitoi(t *testing.T) {
 	// Winning tile on a triplet (shanpon-ron) downgrades that triplet for
 	// suuankou-counting; without this, the 4-concealed-triplet shape would
@@ -913,5 +941,95 @@ func TestDetectChuurenPoutouRejectsOpenHand(t *testing.T) {
 	matches := flattenMatches(evaluateAll(h, southEastCtx()))
 	if haveYaku(matches, "Chuuren poutou") {
 		t.Errorf("Chuuren poutou must NOT match when hand has called melds: %+v", matches)
+	}
+}
+
+func TestYaku_ChantaNeedsASequence(t *testing.T) {
+	cases := []struct{ name, hand, winning string }{
+		{"toitoi", "1m1m1m9m9m9m1p1p1p2z2z2z3z3z", "3z"},
+		{"chiitoitsu", "1m1m9m9m1p1p9p9p1s1s2z2z3z3z", "3z"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := mustHand(t, c.hand, c.winning)
+			// A shanpon ron on an open pon keeps the yakuman out of the way.
+			if c.name == "toitoi" {
+				h.Open = true
+				h.CalledMelds = []hand.CalledMeld{{Kind: hand.CalledPon, BaseID: tile.M1}}
+			}
+			matches := flattenMatches(evaluateAll(h, southEastCtx()))
+			if !haveYaku(matches, "Honroutou") {
+				t.Errorf("Honroutou missing: %+v", matches)
+			}
+			if haveYaku(matches, "Chanta") {
+				t.Errorf("Chanta must not match without a sequence: %+v", matches)
+			}
+		})
+	}
+}
+
+func TestYaku_SanankouWithOtherMeldOpen(t *testing.T) {
+	h := mustHand(t, "1m1m1m4p4p4p7s7s7s5p5p2m3m4m", "5p")
+	h.Open = true
+	h.CalledMelds = []hand.CalledMeld{{Kind: hand.CalledChi, BaseID: tile.M2}}
+	if matches := flattenMatches(evaluateAll(h, southEastCtx())); !haveYaku(matches, "Sanankou") {
+		t.Errorf("three concealed triplets next to an open chi: %+v", matches)
+	}
+
+	h.CalledMelds[0] = hand.CalledMeld{Kind: hand.CalledPon, BaseID: tile.M1}
+	if matches := flattenMatches(evaluateAll(h, southEastCtx())); haveYaku(matches, "Sanankou") {
+		t.Errorf("one of the three triplets is a pon: %+v", matches)
+	}
+}
+
+func TestDetectChuurenPoutouOnAnyWait(t *testing.T) {
+	tests := []struct {
+		tiles string
+		want  bool
+	}{
+		{"11123456789995m", true},  // nine-sided wait
+		{"11123455678999m", true},  // completed by a 9
+		{"11123456799998m", true},  // completed by the only 8
+		{"11122345679999m", false}, // no 8
+		{"1112345678999m5p", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.tiles, func(t *testing.T) {
+			tiles, err := tile.Parse(tc.tiles)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := hand.Hand{Concealed: tiles, Winning: tiles[len(tiles)-1]}
+			got := false
+			for _, d := range hand.Decompose(h) {
+				got = got || haveYaku(Evaluate(d, h, Context{}), "Chuuren poutou")
+			}
+			if got != tc.want {
+				t.Errorf("Chuuren poutou = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRyanpeikouNeedsTwoPairsOfSequences(t *testing.T) {
+	for notation, want := range map[string]bool{
+		"55p555666677775s":   true,  // one sequence four times
+		"112233m445566p7s7s": true,  // two sequences twice
+		"11222333m456p77s4m": false, // 123m twice, 234m, 456p
+	} {
+		t.Run(notation, func(t *testing.T) {
+			tiles, err := tile.Parse(notation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := hand.Hand{Concealed: tiles, Winning: tiles[13]}
+			got := false
+			for _, d := range hand.Decompose(h) {
+				got = got || haveYaku(Evaluate(d, h, Context{}), "Ryanpeikou")
+			}
+			if got != want {
+				t.Errorf("Ryanpeikou = %v, want %v", got, want)
+			}
+		})
 	}
 }

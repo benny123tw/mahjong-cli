@@ -1,4 +1,3 @@
 Shanten: -1 (winning)
-Yaku: Suuankou (13)
-Fu: 60
-Han: 13  Fu: 60  Points: 32000 (non-dealer ron: 32000)
+Yaku: Suuankou
+Yakuman  Points: 32000 (non-dealer ron: 32000)

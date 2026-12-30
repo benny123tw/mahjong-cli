@@ -216,67 +216,49 @@ func TestIppatsuClosesOnHumansSecondDiscard(t *testing.T) {
 }
 
 func TestIppatsuClosesOnAnyCall(t *testing.T) {
+	calls := map[string]struct {
+		caller Seat
+		hand   string
+		claim  Claim
+	}{
+		"pon": {SeatWest, "3m3m1p2p3p5s6s7s5m6m7m8m9m", Claim{Kind: ClaimPon}},
+		"kan": {SeatWest, "3m3m3m1p2p3p5s6s7s5m6m7m8m", Claim{Kind: ClaimKan}},
+		"chi": {SeatNorth, "1m2m1p2p3p5s6s7s5m6m7m8m9m", Claim{
+			Kind: ClaimChi, ChiTiles: [2]uint8{tile.M1, tile.M2},
+		}},
+	}
+	for name, tc := range calls {
+		t.Run(name, func(t *testing.T) {
+			g := newRound(t)
+			g.testSetHand(HumanSeat, fourteenTileTenpaiHand())
+			g.testSetState(StateAwaitingDiscard{Player: HumanSeat})
+			mustStep(t, g, InputDiscard{Index: 13, Riichi: true})
+			if !g.ippatsuLive[HumanSeat] {
+				t.Fatal("ippatsu is not live after the declaration")
+			}
+			g.testSetHand(tc.caller, parseTiles(t, tc.hand))
+			offer(t, g, tc.caller.Next().Next().Next(), "3m")
+			mustStep(t, g, claim(tc.caller, tc.claim))
+			if g.ippatsuLive[HumanSeat] {
+				t.Error("ippatsu is still live after the call")
+			}
+		})
+	}
+}
+
+func TestDoubleRiichiNotSetAfterOwnDiscard(t *testing.T) {
 	g := New(7)
-	g.testSetHand(HumanSeat, fourteenTileTenpaiHand())
+	g.testSetHand(HumanSeat, append(tenpaiHandReady(), tile.Tile{ID: tile.M5}))
+	g.SetTestPond(HumanSeat, []tile.Tile{{ID: tile.EastWind}})
 	g.testSetState(StateAwaitingDiscard{Player: HumanSeat})
 
 	if _, err := g.Step(InputDiscard{Index: 13, Riichi: true}); err != nil {
 		t.Fatalf("riichi declaration failed: %v", err)
 	}
-	if !g.ippatsuLive[HumanSeat] {
-		t.Fatalf("ippatsuLive[Human] = false after declaration, want true")
-	}
-
-	// Set up a separate AwaitingClaims with West holding a pair to pon East's discard.
-	g.testSetHand(SeatWest, []tile.Tile{
-		{ID: tile.M3},
-		{ID: tile.M3},
-		{ID: tile.P1},
-		{ID: tile.P2},
-		{ID: tile.P3},
-		{ID: tile.S5},
-		{ID: tile.S6},
-		{ID: tile.S7},
-		{ID: tile.M5},
-		{ID: tile.M6},
-		{ID: tile.M7},
-		{ID: tile.M8},
-		{ID: tile.M9},
-	})
-	g.testSetState(
-		StateAwaitingClaims{Discard: tile.Tile{ID: tile.M3}, Discarder: SeatEast},
-	)
-	g.discards[SeatEast] = append(g.discards[SeatEast], tile.Tile{ID: tile.M3})
-
-	if _, err := g.Step(InputResolveClaims{Claims: map[Seat]Claim{
-		SeatWest: {Kind: ClaimPon},
-	}}); err != nil {
-		t.Fatalf("West pon failed: %v", err)
-	}
-	if g.ippatsuLive[HumanSeat] {
-		t.Errorf("ippatsuLive[Human] = true after a call broke the round, want false")
-	}
-}
-
-func TestDoubleRiichiNotSetAfterPriorDiscards(t *testing.T) {
-	g := New(7)
-	// Drive East through one normal discard cycle first.
-	mustStep(t, g, InputDraw{})
-	mustStep(t, g, InputDiscard{Index: 0})
-	mustStep(t, g, InputResolveClaims{Claims: nil})
-	// Now South is up. Plant tenpai for riichi declaration.
-	tenpai := append([]tile.Tile(nil), tenpaiHandReady()...)
-	tenpai = append(tenpai, tile.Tile{ID: tile.M5})
-	g.testSetHand(HumanSeat, tenpai)
-	g.testSetState(StateAwaitingDiscard{Player: HumanSeat})
-
-	if _, err := g.Step(InputDiscard{Index: 13, Riichi: true}); err != nil {
-		t.Fatalf("south riichi declaration failed: %v", err)
-	}
 	if g.doubleRiichi[HumanSeat] {
-		t.Errorf("doubleRiichi[Human] = true after a prior East discard, want false")
+		t.Error("doubleRiichi[Human] = true on the seat's second turn, want false")
 	}
 	if !g.riichiDeclared[HumanSeat] {
-		t.Errorf("riichiDeclared[Human] = false, want true (regular riichi should still succeed)")
+		t.Error("riichiDeclared[Human] = false, want true")
 	}
 }
