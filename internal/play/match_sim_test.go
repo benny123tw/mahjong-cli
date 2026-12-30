@@ -40,10 +40,21 @@ var policies = map[string][]string{
 func playMatch(t *testing.T, seed int64, keys []string, check func(Model)) {
 	t.Helper()
 	m := NewWithMatch(UnicodeRenderer{}, game.NewMatch(seed))
-	m.Init()
+	ticks := 0 // bot ticks on their way
+	schedule := func(cmd tea.Cmd) {
+		if cmd != nil {
+			ticks++
+		}
+	}
+	press := func(key string) {
+		updated, cmd := m.Update(tea.KeyPressMsg{Code: rune(key[0]), Text: key})
+		m = updated.(Model)
+		schedule(cmd)
+	}
+	schedule(m.Init())
 	for range 20000 {
 		if m.pendingTransition != nil {
-			m = pressKey(t, m, "x")
+			press("x")
 			continue
 		}
 		if m.match.IsFinished() {
@@ -51,11 +62,16 @@ func playMatch(t *testing.T, seed int64, keys []string, check func(Model)) {
 		}
 		before := fingerprint(m)
 		if m.isBotTurn() {
-			updated, _ := m.Update(BotTickMsg{})
+			if ticks != 1 {
+				t.Fatalf("%d ticks on their way on a bot's turn, want 1", ticks)
+			}
+			ticks--
+			updated, cmd := m.Update(BotTickMsg{})
 			m = updated.(Model)
+			schedule(cmd)
 		} else {
 			for _, key := range keys {
-				if m = pressKey(t, m, key); m.pendingTransition != nil || fingerprint(m) != before {
+				if press(key); m.pendingTransition != nil || fingerprint(m) != before {
 					break
 				}
 			}
@@ -124,11 +140,18 @@ func checkTiles(t *testing.T, g *game.Game) {
 	if want := 4*13 + (70 - g.Wall().LiveRemaining()) + kans; len(visible) != want {
 		t.Fatalf("%d tiles outside the wall, want %d", len(visible), want)
 	}
-	counts := map[string]int{}
+	counts, reds := map[uint8]int{}, map[uint8]int{}
 	for _, x := range visible {
-		counts[x.String()]++
-		if limit := map[bool]int{false: 4, true: 1}[x.Red]; counts[x.String()] > limit {
-			t.Fatalf("more than %d copies of %v outside the wall", limit, x)
+		if counts[x.ID]++; counts[x.ID] > 4 {
+			t.Fatalf("more than 4 copies of %v outside the wall", x)
+		}
+		if x.Red {
+			reds[x.ID]++
+		}
+		if reds[x.ID] > 1 || (counts[x.ID] == 4 && reds[x.ID] == 0 && isFive(x)) {
+			t.Fatalf("%d red copies among %d of %v", reds[x.ID], counts[x.ID], x)
 		}
 	}
 }
+
+func isFive(x tile.Tile) bool { return x.ID < tile.EastWind && x.Rank() == 5 }

@@ -58,7 +58,7 @@ program prints the OS-derived seed at startup so the run can be replayed.`,
 }
 
 // setupDemoEnd plants a position and lets the engine finish the hand, so that
-// the panel shows a real result.
+// the panel shows a real result. A draw is planted as it is.
 func setupDemoEnd(m *game.Match, kind string) error {
 	g := m.CurrentGame()
 	set := func(s game.Seat, notation string) error {
