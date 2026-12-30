@@ -38,7 +38,7 @@ func (g *Game) completeShouminkan(seat Seat, id uint8) {
 // leaves the seat to discard.
 func (g *Game) afterKan(seat Seat) {
 	t, _ := g.wall.RinshanDraw()
-	g.hands[seat] = append(g.hands[seat], t)
+	g.receive(seat, t)
 	g.lastDrawWasRinshan[seat] = true
 	g.doraIndicators = append(g.doraIndicators, g.wall.RevealKanDora())
 	g.state = StateAwaitingDiscard{Player: seat}

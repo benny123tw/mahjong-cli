@@ -322,8 +322,13 @@ func TestEndPanelShowsEveryScoreOn80Columns(t *testing.T) {
 			t.Errorf("line is %d columns wide: %q", w, line)
 		}
 	}
-	if !strings.Contains(screen, "North -8000 (→17000)") {
-		t.Errorf("no score for North:\n%s", screen)
+	for _, want := range []string{
+		"East -16000 (→9000)", "South +32000 (→57000)",
+		"West -8000 (→17000)", "North -8000 (→17000)",
+	} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the panel does not show %q:\n%s", want, screen)
+		}
 	}
 }
 
@@ -440,6 +445,23 @@ func TestRevealPanelShowsTheWinningTile(t *testing.T) {
 			t.Errorf("West's row does not show three 9s:\n%s", west)
 		}
 	})
+	t.Run("yakuman chankan", func(t *testing.T) {
+		one := tiles(t, "1m")[0]
+		panel := win(t, func(g *game.Game) {
+			g.SetTestHand(game.SeatSouth, tiles(t, "99m19p19s1234567z"))
+			g.SetTestHand(game.SeatWest, tiles(t, "1m147p147s2583m"))
+			g.SetTestMeld(game.SeatWest, game.Meld{
+				Kind: game.MeldPon, Tiles: tiles(t, "111m"), From: game.SeatNorth,
+			})
+			g.SetTestState(game.StateAwaitingChankan{UpgradeTile: one, Declarer: game.SeatWest})
+		})
+		if !strings.Contains(panel, "CHANKAN RON") {
+			t.Errorf("the header does not name the chankan:\n%s", panel)
+		}
+		if west := row(t, panel, "West"); strings.Count(west, "1m") != 3 {
+			t.Errorf("West's row does not show three 1m:\n%s", west)
+		}
+	})
 }
 
 func TestWinPanelListsEverythingThatScores(t *testing.T) {
@@ -459,6 +481,23 @@ func TestWinPanelListsEverythingThatScores(t *testing.T) {
 	got := formatYakuList(yakuman, 80) + " / " + formatTotals(yakuman)
 	if want := "Yaku: Suuankou / Yakuman · Base 8000"; got != want {
 		t.Errorf("yakuman = %q, want %q", got, want)
+	}
+}
+
+func TestAHandWithoutAWinningShapeIsNotCalledYakuless(t *testing.T) {
+	m, g := newTable(t)
+	g.SetTestHand(game.SeatSouth, tiles(t, noten+"9m"))
+	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
+	if m = pressKey(t, m, "t"); m.ackText != "tsumo: not a winning hand" {
+		t.Errorf("tsumo: message = %q", m.ackText)
+	}
+
+	m, g = newTable(t)
+	g.SetTestHand(game.SeatSouth, tiles(t, "55m147p147s12345z"))
+	g.SetTestPond(game.SeatEast, tiles(t, "5m"))
+	g.SetTestState(game.StateAwaitingClaims{Discard: tiles(t, "5m")[0], Discarder: game.SeatEast})
+	if m = pressKey(t, m, "r"); m.ackText != "ron: not a winning hand" {
+		t.Errorf("ron: message = %q", m.ackText)
 	}
 }
 
@@ -519,6 +558,24 @@ func TestWinPanelShowsUradoraOnlyAfterRiichi(t *testing.T) {
 					}
 				},
 			)
+		}
+	}
+}
+
+func TestWinPanelShowsTheUradoraOfTheWinner(t *testing.T) {
+	for riichi, want := range map[game.Seat]bool{game.SeatWest: true, HumanSeat: false} {
+		gm := game.NewMatch(7)
+		g := gm.CurrentGame()
+		g.SetTestRiichiDeclared(riichi, true)
+		g.SetTestState(game.StateRoundOver{Outcome: game.OutcomeTsumo{
+			Winner: game.SeatWest,
+			Tile:   g.Hand(game.SeatWest)[0],
+			Result: &calc.Result{Award: score.Compute(1, 30, false, true, false)},
+		}})
+		panel := NewWithMatch(UnicodeRenderer{}, gm).renderEndPanel()
+		if got := strings.Contains(panel, "Ura-dora"); got != want {
+			t.Errorf("West wins, %s in riichi: ura-dora shown = %v, want %v",
+				seatLabel(riichi), got, want)
 		}
 	}
 }

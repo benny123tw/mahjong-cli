@@ -216,7 +216,7 @@ func TestIllegalInputsLeaveTheRoundUnchanged(t *testing.T) {
 				g.testSetState(StateAwaitingDiscard{Player: SeatSouth})
 			},
 			InputDeclareTsumo{},
-			ErrYakulessWin,
+			ErrNotWinning,
 		},
 	}
 	for _, tc := range tests {
@@ -552,6 +552,52 @@ func TestFirstTurnYakuAreJudgedPerSeat(t *testing.T) {
 	})
 }
 
+func TestRonOnTheRiichiTileReturnsTheDeposit(t *testing.T) {
+	m := NewMatch(7)
+	m.SetTestScore(SeatSouth, 1500)
+	g := m.CurrentGame()
+	g.doraIndicators = parseTiles(t, "1z")
+	g.testSetHand(SeatSouth, parseTiles(t, "123m456p78s555z22p9m"))
+	g.testSetHand(SeatWest, parseTiles(t, "234m78m678p345s22s")) // pinfu, 1000 points
+	g.testSetState(StateAwaitingDiscard{Player: SeatSouth})
+	mustStep(t, g, InputDiscard{Index: 13, Riichi: true})
+	mustStep(t, g, claim(SeatWest, Claim{Kind: ClaimRon}))
+
+	tr, err := m.AdvanceFromOutcome(outcomeOf(t, g))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := [4]int{25000, 500, 26000, 25000}; tr.NewTotals != want {
+		t.Errorf("totals = %v, want %v", tr.NewTotals, want)
+	}
+	if want := [4]int{0, -1000, 1000, 0}; tr.Deltas != want {
+		t.Errorf("deltas = %v, want %v", tr.Deltas, want)
+	}
+	if m.RiichiSticks() != 0 {
+		t.Errorf("%d riichi sticks are left on the table", m.RiichiSticks())
+	}
+}
+
+func TestReplacementDrawEndsTemporaryFuriten(t *testing.T) {
+	g := newRound(t)
+	g.testSetHand(SeatSouth, parseTiles(t, "123m456p78s555z22p"))
+	g.wall.tiles[len(g.wall.tiles)-2] = tile.Tile{ID: tile.NorthWind} // the rinshan tile
+	offer(t, g, SeatWest, "6s")
+	mustStep(t, g, InputResolveClaims{})
+	offer(t, g, SeatWest, "9s")
+	if err := g.CheckRon(SeatSouth); !errors.Is(err, ErrFuritenRon) {
+		t.Fatalf("ron right after passing on 6s: %v, want furiten", err)
+	}
+	offer(t, g, SeatNorth, "5z")
+	mustStep(t, g, claim(SeatSouth, Claim{Kind: ClaimKan}))
+	mustStep(t, g, InputDiscard{Index: len(g.Hand(SeatSouth)) - 1})
+	mustStep(t, g, InputResolveClaims{})
+	offer(t, g, SeatWest, "9s")
+	if err := g.CheckRon(SeatSouth); err != nil {
+		t.Errorf("ron after the replacement draw: %v", err)
+	}
+}
+
 func TestUradoraCountsOnlyForARiichiWinner(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -560,18 +606,23 @@ func TestUradoraCountsOnlyForARiichiWinner(t *testing.T) {
 		wantHan     int
 	}{
 		{"no riichi", false, false, 0, 0},
-		{"riichi", true, false, 1, 1},
+		{"riichi", true, false, 1, 2},
 		{"kan without riichi", false, true, 0, 1}, // the kan-dora
-		{"kan and riichi", true, true, 2, 1 + 2},
+		{"kan and riichi", true, true, 2, 1 + 2 + 2},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newRound(t)
-			// The first indicator misses. All others are a 2m, for the 3m of South.
+			// Only the kan-dora (3m, one in the hand) and the first two ura-dora (2p,
+			// two in the hand) hit. A tile from any other slot misses.
 			g.doraIndicators = parseTiles(t, "1z")
-			for i := len(g.wall.tiles) - deadWallSize; i < len(g.wall.tiles); i++ {
-				g.wall.tiles[i] = tile.Tile{ID: tile.M2}
+			deadWall := g.wall.tiles[len(g.wall.tiles)-deadWallSize:]
+			for i := range deadWall {
+				deadWall[i] = tile.Tile{ID: tile.EastWind}
 			}
+			deadWall[deadWallSize-3] = tile.Tile{ID: tile.M2}
+			deadWall[deadWallSize-10] = tile.Tile{ID: tile.P1}
+			deadWall[deadWallSize-11] = tile.Tile{ID: tile.P1}
 			g.testSetHand(SeatSouth, parseTiles(t, "1m2m3m4p5p6p7s8s5z5z5z2p2p"))
 			g.SetTestRiichiDeclared(SeatSouth, tc.riichi)
 			if tc.kan {

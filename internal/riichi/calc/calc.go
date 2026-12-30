@@ -177,6 +177,9 @@ func isBetter(a, b *Result) bool {
 	if a.Award.Total != b.Award.Total {
 		return a.Award.Total > b.Award.Total
 	}
+	if a.Award.Tier != b.Award.Tier {
+		return a.Award.Tier > b.Award.Tier // a yakuman over a counted yakuman
+	}
 	if a.Han != b.Han {
 		return a.Han > b.Han
 	}

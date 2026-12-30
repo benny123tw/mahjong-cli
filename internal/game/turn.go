@@ -284,6 +284,9 @@ var ErrRoundOver = errors.New("game: round already over")
 // ErrIllegalDiscard is returned when InputDiscard.Index is out of range.
 var ErrIllegalDiscard = errors.New("game: illegal discard index")
 
+// ErrNotWinning is returned when a seat declares a win without a winning shape.
+var ErrNotWinning = errors.New("game: not a winning hand")
+
 // ErrYakulessWin is returned when InputDeclareTsumo / InputDeclareRon would
 // award a winning shape with no yaku — the spec's "yakuless win is not
 // allowed" rule keeps the player in their current state.
@@ -315,13 +318,19 @@ func (g *Game) stepFromAwaitingDraw(s StateAwaitingDraw, in Input) (Event, error
 		g.state = StateRoundOver{Outcome: OutcomeRyuukyoku{TenpaiPlayers: tenpai}}
 		return EventNop{}, nil
 	}
-	g.hands[s.Player] = append(g.hands[s.Player], t)
-	if !g.riichiDeclared[s.Player] {
-		g.tempFuriten[s.Player] = false
-	}
+	g.receive(s.Player, t)
 	g.state = StateAwaitingDiscard{Player: s.Player}
 	g.logf("draw %s %s", seatName(s.Player), t)
 	return EventNop{}, nil
+}
+
+// receive adds a drawn tile to the hand. Outside riichi, a draw ends the furiten
+// of a missed win.
+func (g *Game) receive(s Seat, t tile.Tile) {
+	g.hands[s] = append(g.hands[s], t)
+	if !g.riichiDeclared[s] {
+		g.tempFuriten[s] = false
+	}
 }
 
 func (g *Game) stepFromAwaitingDiscard(s StateAwaitingDiscard, in Input) (Event, error) {
@@ -386,7 +395,7 @@ func (g *Game) discard(s Seat, in InputDiscard) error {
 	g.discards[s] = append(g.discards[s], t)
 	g.lastDrawWasRinshan[s] = false
 	g.logf("discard %s %s", seatName(s), t)
-	g.state = StateAwaitingClaims{Discard: t, Discarder: s}
+	g.state = StateAwaitingClaims{Discard: t, Discarder: s, Riichi: in.Riichi}
 	return nil
 }
 
@@ -399,7 +408,6 @@ func (g *Game) stepFromAwaitingClaims(s StateAwaitingClaims, in Input) (Event, e
 	if kind == ClaimRon {
 		return g.endByRon(winner, "ron")
 	}
-	missed := g.missedWins()
 	if called {
 		c := rc.Claims[winner]
 		if !g.LegalClaims(winner).allows(c) {
@@ -408,11 +416,12 @@ func (g *Game) stepFromAwaitingClaims(s StateAwaitingClaims, in Input) (Event, e
 			}
 			return nil, ErrIllegalClaim
 		}
+		g.armFuriten()
 		g.call(winner, c, s)
-	} else {
-		g.state = StateAwaitingDraw{Player: s.Discarder.Next()}
+		return EventNop{}, nil
 	}
-	g.armFuriten(missed)
+	g.armFuriten()
+	g.state = StateAwaitingDraw{Player: s.Discarder.Next()}
 	return EventNop{}, nil
 }
 
@@ -430,9 +439,8 @@ func (g *Game) stepFromAwaitingChankan(s StateAwaitingChankan, in Input) (Event,
 	if winner, _, ok := ResolveClaims(rons, s.Declarer); ok {
 		return g.endByRon(winner, "chankan")
 	}
-	missed := g.missedWins()
+	g.armFuriten()
 	g.completeShouminkan(s.Declarer, s.UpgradeTile.ID)
-	g.armFuriten(missed)
 	return EventNop{}, nil
 }
 
@@ -441,13 +449,21 @@ func (g *Game) endByRon(winner Seat, verb string) (Event, error) {
 	if err != nil {
 		return nil, err
 	}
+	if st, ok := g.state.(StateAwaitingClaims); ok && st.Riichi {
+		// A riichi only stands when nobody rons its discard.
+		g.scores[win.Loser] += 1000
+		g.riichiSticks--
+		g.riichiDeclared[win.Loser] = false
+	}
 	g.logf("%s %s from %s on %s", verb, seatName(winner), seatName(win.Loser), win.Tile)
 	g.state = StateRoundOver{Outcome: win}
 	return EventNop{}, nil
 }
 
-func (g *Game) armFuriten(seats []Seat) {
-	for _, s := range seats {
+// armFuriten makes the seats that pass on a win furiten. It has to run while the
+// tile is still open for claims.
+func (g *Game) armFuriten() {
+	for _, s := range g.missedWins() {
 		g.tempFuriten[s] = true
 	}
 }

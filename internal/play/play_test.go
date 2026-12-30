@@ -100,27 +100,11 @@ func TestModelReflectsGameHandAndDiscards(t *testing.T) {
 
 func TestTsumoKeyOnYakulessHandReportsRejection(t *testing.T) {
 	g := game.New(7)
-	// Plant a winning shape with no yaku: open hand of all simples, no
-	// tanyao-yakuhai-pinfu since hand is open. We just need a hand that
-	// `calc.Analyze` returns nil for.
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.M4},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.P7},
-		{ID: tile.S2},
-		{ID: tile.S3},
-		{ID: tile.S4},
-		{ID: tile.M5},
-		{ID: tile.M5},
-		{ID: tile.M6},
-		{ID: tile.M6},
-		{ID: tile.M7},
+	g.SetTestHand(game.SeatSouth, tiles(t, "234m567p789s55m"))
+	g.SetTestMeld(game.SeatSouth, game.Meld{
+		Kind: game.MeldChi, Tiles: tiles(t, "123s"), From: game.SeatEast,
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
-	g.SetTestOpen(game.SeatSouth, true)
 
 	m := NewWithGame(UnicodeRenderer{}, g)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 't'})
@@ -128,7 +112,7 @@ func TestTsumoKeyOnYakulessHandReportsRejection(t *testing.T) {
 	if !ok {
 		t.Fatalf("Update returned %T, want Model", updated)
 	}
-	if !strings.Contains(mu.AckText(), "no yaku") && !strings.Contains(mu.AckText(), "cannot win") {
+	if !strings.Contains(mu.AckText(), "no yaku") {
 		t.Errorf(
 			"Tsumo on yakuless hand AckText = %q, want a 'no yaku' rejection message",
 			mu.AckText(),
@@ -1246,10 +1230,9 @@ func TestBotDiscardsGenbutsuFromAHopelessHand(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatNorth})
 
-	// Sanity: confirm the planted hand is at shanten >= 2 so fold-mode
-	// routing actually fires (the dispatcher gates on shanten >= 2).
+	// Far from tenpai, so that the bot does not declare riichi itself.
 	if got := hand.Shanten(hand.Hand{Concealed: g.Hand(game.SeatNorth)}); got < 2 {
-		t.Fatalf("planted hand shanten = %d, want >= 2 for fold-mode test", got)
+		t.Fatalf("planted hand shanten = %d, want >= 2", got)
 	}
 
 	m := NewWithGame(UnicodeRenderer{}, g)
@@ -1897,17 +1880,15 @@ func TestEndPanelTsumoRevealsHandsAndYakuBreakdown(t *testing.T) {
 	}
 }
 
-// TestEndPanelRonChankanLabelsHeader verifies that when the winning
-// hand's yaku list contains "Chankan" (the engine's signal for a
-// chankan-ron), the panel header reads "CHANKAN RON" instead of "RON".
-// Per the End-of-Hand Acknowledgement requirement.
 func TestEndPanelRonChankanLabelsHeader(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
 	cur.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRon{
 		Winner: game.SeatSouth,
 		Loser:  game.SeatEast,
-		Tile:   tile.Tile{ID: tile.M5},
+
+		Chankan: true,
+		Tile:    tile.Tile{ID: tile.M5},
 		Result: &calc.Result{
 			YakuMatches: []yaku.Match{
 				{Name: "Riichi", Han: 1},

@@ -67,7 +67,7 @@ mahjong play --demo-end ron  # boot directly into the end-of-hand reveal panel
 | `C`       | Chi — call a sequence (kamicha only)                                              |
 | `K`       | Kan — ankan or shouminkan on your turn; minkan in the call window                 |
 | `Spc`     | Pass the call window                                                              |
-| `?`       | Peek — toggle shanten + machi display                                             |
+| `?`       | Peek — toggle the waits, or the shanten when the hand is not tenpai               |
 | `Q`       | Quit                                                                              |
 
 The drawn tile is rendered with a one-tile gap separating it from the
@@ -91,7 +91,7 @@ as the winning tile.
 
 ## Yaku coverage
 
-All standard riichi yaku, all kokushi/yakuman variants, and the situational
+All standard riichi yaku, all yakuman (each hand pays one), and the situational
 group (ippatsu, haitei, houtei, rinshan, chankan, double riichi, tenhou,
 chiihou). Fu calculation includes the kan-aware path. Akadora is on by
 default (toggle with `--no-akadora`). Ura-dora count for a winner in riichi.
