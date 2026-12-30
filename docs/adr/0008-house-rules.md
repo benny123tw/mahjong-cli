@@ -1,0 +1,50 @@
+# 8. House rules
+
+## Status
+
+Accepted on 2026-05-02.
+
+## Context
+
+Riichi has no single rule set. Clubs and online clients differ on several points, so the game has to pick one answer for each.
+
+## Decision
+
+| Question | This game |
+| --- | --- |
+| Two players ron the same tile | Only the one closest to the discarder in turn order wins |
+| Red fives | One in each suit. `--no-akadora` turns them off |
+| Tanyao with an open hand | Allowed |
+| Length of a match | East and South rounds. No extra round when nobody has enough points |
+| The dealer wins the last hand | The dealer repeats, even when the dealer is in the lead |
+| Riichi sticks are left when the match ends | Nobody gets them |
+| A player falls below 0 points | The match ends at once. Exactly 0 points is still in the game |
+| A hand has several yakuman | It pays one yakuman |
+| 13 or more han without a yakuman | It pays a yakuman |
+| 4 han 30 fu and 3 han 60 fu | They are not rounded up to mangan |
+| The dealer is in tenpai at an exhaustive draw | The dealer repeats, and honba goes up by one |
+| The dealer is not in tenpai at an exhaustive draw | The dealer changes, and honba goes back to 0 |
+| A discard that declares riichi is ronned | The riichi does not count, and the player keeps the 1000 points |
+
+The game does not have these rules:
+
+- abortive draws, such as nine terminals or four riichi
+- nagashi mangan and renhou
+- liability payments for a yakuman (pao)
+- a ban on swap-calling, which is a chi or pon followed by a discard of the same tile
+- bonus points for the final ranking
+
+## Consequences
+
+- Most sets of rules add a honba after a draw even when the dealer is not in tenpai. This game does not.
+- A single ron winner keeps the payout code simple, because it never has to split honba and riichi sticks.
+- `MatchOptions` is the place for a new rule switch. Red fives are the only one today.
+
+## Source
+
+- `openspec/changes/archive/2026-05-02-add-game-loop/design.md`
+- `openspec/changes/archive/2026-05-02-add-akadora/design.md`
+- `openspec/changes/archive/2026-05-02-add-multi-round/design.md`
+- `openspec/changes/archive/2026-05-02-add-group-b-yakuman/proposal.md`
+
+All files are in the tag `spectra-final`.
