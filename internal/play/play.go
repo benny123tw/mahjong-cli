@@ -887,9 +887,13 @@ func (m Model) doraIndicators() string {
 	if m.game == nil {
 		return "5p"
 	}
-	var names []string
-	for _, t := range m.game.DoraIndicators() {
-		names = append(names, t.String())
+	return tileNames(m.game.DoraIndicators())
+}
+
+func tileNames(tiles []tile.Tile) string {
+	names := make([]string, len(tiles))
+	for i, t := range tiles {
+		names[i] = t.String()
 	}
 	return strings.Join(names, " ")
 }

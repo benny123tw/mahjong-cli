@@ -551,3 +551,45 @@ func TestFirstTurnYakuAreJudgedPerSeat(t *testing.T) {
 		}
 	})
 }
+
+func TestUradoraCountsOnlyForARiichiWinner(t *testing.T) {
+	tests := []struct {
+		name        string
+		riichi, kan bool
+		wantUra     int // indicators
+		wantHan     int
+	}{
+		{"no riichi", false, false, 0, 0},
+		{"riichi", true, false, 1, 1},
+		{"kan without riichi", false, true, 0, 1}, // the kan-dora
+		{"kan and riichi", true, true, 2, 1 + 2},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newRound(t)
+			// The first indicator misses. All others are a 2m, for the 3m of South.
+			g.doraIndicators = parseTiles(t, "1z")
+			for i := len(g.wall.tiles) - deadWallSize; i < len(g.wall.tiles); i++ {
+				g.wall.tiles[i] = tile.Tile{ID: tile.M2}
+			}
+			g.testSetHand(SeatSouth, parseTiles(t, "1m2m3m4p5p6p7s8s5z5z5z2p2p"))
+			g.SetTestRiichiDeclared(SeatSouth, tc.riichi)
+			if tc.kan {
+				g.testSetHand(SeatEast, parseTiles(t, "9s1m4m7m1p4p7p1s4s7z7z7z7z2z"))
+				g.testSetState(StateAwaitingDiscard{Player: SeatEast})
+				mustStep(t, g, InputDeclareAnkan{TileID: tile.Chun})
+				mustStep(t, g, InputDiscard{Index: 0})
+			} else {
+				offer(t, g, SeatEast, "9s")
+			}
+			mustStep(t, g, claim(SeatSouth, Claim{Kind: ClaimRon}))
+
+			if got := outcomeOf(t, g).(OutcomeRon).Result.DoraHan; got != tc.wantHan {
+				t.Errorf("dora han = %d, want %d", got, tc.wantHan)
+			}
+			if got := g.UradoraIndicators(SeatSouth); len(got) != tc.wantUra {
+				t.Errorf("ura-dora indicators = %v, want %d", got, tc.wantUra)
+			}
+		})
+	}
+}

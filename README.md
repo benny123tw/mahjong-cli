@@ -94,7 +94,7 @@ as the winning tile.
 All standard riichi yaku, all kokushi/yakuman variants, and the situational
 group (ippatsu, haitei, houtei, rinshan, chankan, double riichi, tenhou,
 chiihou). Fu calculation includes the kan-aware path. Akadora is on by
-default (toggle with `--no-akadora`).
+default (toggle with `--no-akadora`). Ura-dora count for a winner in riichi.
 
 ## Project layout
 

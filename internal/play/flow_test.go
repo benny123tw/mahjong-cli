@@ -461,3 +461,64 @@ func TestWinPanelListsEverythingThatScores(t *testing.T) {
 		t.Errorf("yakuman = %q, want %q", got, want)
 	}
 }
+
+func TestWinPanelShowsUradoraOnlyAfterRiichi(t *testing.T) {
+	for _, size := range []struct {
+		renderer      Renderer
+		width, height int
+	}{
+		{UnicodeRenderer{}, 60, 20},
+		{ASCIIRenderer{}, 64, 24},
+		{UnicodeRenderer{}, 80, 24},
+		{ASCIIRenderer{}, 80, 24},
+	} {
+		for _, riichi := range []bool{false, true} {
+			t.Run(
+				fmt.Sprintf("%T/%d/riichi=%v", size.renderer, size.width, riichi),
+				func(t *testing.T) {
+					gm := game.NewMatch(7)
+					g := gm.CurrentGame()
+					g.SetTestHand(game.SeatWest, tiles(t, noten))
+					g.SetTestHand(game.SeatNorth, tiles(t, noten))
+					g.SetTestHand(game.SeatSouth, tiles(t, tenpai))
+					g.SetTestRiichiDeclared(game.SeatSouth, riichi)
+					g.SetTestHand(game.SeatEast, tiles(t, "9s147m147p14s7777z2z"))
+					g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatEast})
+					for _, in := range []game.Input{
+						game.InputDeclareAnkan{TileID: tile.Chun}, game.InputDiscard{Index: 0},
+					} {
+						if _, err := g.Step(in); err != nil {
+							t.Fatal(err)
+						}
+					}
+					m := NewWithMatch(size.renderer, gm)
+					updated, _ := m.Update(
+						tea.WindowSizeMsg{Width: size.width, Height: size.height},
+					)
+					screen := pressKey(t, updated.(Model), "r").View().Content
+
+					if !strings.Contains(screen, "RON") {
+						t.Fatalf("no win panel:\n%s", screen)
+					}
+					if h := lipgloss.Height(screen); h > size.height {
+						t.Errorf("panel is %d rows high", h)
+					}
+					if !riichi {
+						if strings.Contains(screen, "Ura-dora") {
+							t.Errorf("ura-dora shown without riichi:\n%s", screen)
+						}
+						return
+					}
+					ura := g.UradoraIndicators(game.SeatSouth)
+					if len(ura) != 2 {
+						t.Fatalf("%d ura-dora indicators after a kan, want 2", len(ura))
+					}
+					want := "Ura-dora: " + ura[0].String() + " " + ura[1].String()
+					if !strings.Contains(screen, want) {
+						t.Errorf("panel does not show %q:\n%s", want, screen)
+					}
+				},
+			)
+		}
+	}
+}

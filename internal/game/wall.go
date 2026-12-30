@@ -176,3 +176,17 @@ func (w *Wall) RevealKanDora() tile.Tile {
 	w.kanDoraRevealed++
 	return t
 }
+
+// UradoraIndicators returns the first n ura-dora indicators, one for each
+// revealed dora indicator (max 5). It only looks: nothing is drawn or revealed.
+//
+// Layout: ura-dora slot k (0-indexed) sits at `tiles[len-10-k]`. The dora
+// indicators and the rinshan tiles use `tiles[len-9]` to `tiles[len-1]`, so
+// these five slots are the rest of the dead wall.
+func (w *Wall) UradoraIndicators(n int) []tile.Tile {
+	out := make([]tile.Tile, 0, n)
+	for k := range n {
+		out = append(out, w.tiles[len(w.tiles)-10-k])
+	}
+	return out
+}

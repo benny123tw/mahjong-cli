@@ -72,6 +72,9 @@ func (m Model) renderWinPanel(
 	rows = append(rows, m.renderRevealRows(winner, loser, winTile, isChankanResult(result))...)
 	rows = append(rows, "")
 	rows = append(rows, labelStyle.Render(formatYakuList(result)))
+	if ura := m.game.UradoraIndicators(winner); len(ura) > 0 {
+		rows = append(rows, labelStyle.Render("Ura-dora: "+tileNames(ura)))
+	}
 	rows = append(rows, labelStyle.Render(formatTotals(result)))
 	rows = append(rows, labelStyle.Render(m.deltasRow(
 		m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
