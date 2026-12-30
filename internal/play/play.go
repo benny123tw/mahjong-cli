@@ -491,8 +491,11 @@ func (m Model) handleTsumo() Model {
 	}
 	if _, err := m.game.Step(game.InputDeclareTsumo{}); err != nil {
 		m.ackText = "tsumo: only after a draw"
-		if errors.Is(err, game.ErrYakulessWin) {
+		switch {
+		case errors.Is(err, game.ErrYakulessWin):
 			m.ackText = "no yaku — cannot win"
+		case errors.Is(err, game.ErrNotWinning):
+			m.ackText = "tsumo: not a winning hand"
 		}
 	}
 	return m
@@ -534,6 +537,8 @@ func (m Model) handleRiichiOrRon() Model {
 		return m.claim(game.Claim{Kind: game.ClaimRon})
 	case errors.Is(err, game.ErrYakulessWin):
 		m.ackText = "ron: no yaku"
+	case errors.Is(err, game.ErrNotWinning):
+		m.ackText = "ron: not a winning hand"
 	case errors.Is(err, game.ErrFuritenRon):
 		m.ackText = "ron: furiten"
 	}

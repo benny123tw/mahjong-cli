@@ -216,7 +216,7 @@ func TestIllegalInputsLeaveTheRoundUnchanged(t *testing.T) {
 				g.testSetState(StateAwaitingDiscard{Player: SeatSouth})
 			},
 			InputDeclareTsumo{},
-			ErrYakulessWin,
+			ErrNotWinning,
 		},
 	}
 	for _, tc := range tests {
@@ -550,4 +550,50 @@ func TestFirstTurnYakuAreJudgedPerSeat(t *testing.T) {
 			t.Error("doubleRiichi = false for a riichi on South's first turn")
 		}
 	})
+}
+
+func TestRonOnTheRiichiTileReturnsTheDeposit(t *testing.T) {
+	m := NewMatch(7)
+	m.SetTestScore(SeatSouth, 1500)
+	g := m.CurrentGame()
+	g.doraIndicators = parseTiles(t, "1z")
+	g.testSetHand(SeatSouth, parseTiles(t, "123m456p78s555z22p9m"))
+	g.testSetHand(SeatWest, parseTiles(t, "234m78m678p345s22s")) // pinfu, 1000 points
+	g.testSetState(StateAwaitingDiscard{Player: SeatSouth})
+	mustStep(t, g, InputDiscard{Index: 13, Riichi: true})
+	mustStep(t, g, claim(SeatWest, Claim{Kind: ClaimRon}))
+
+	tr, err := m.AdvanceFromOutcome(outcomeOf(t, g))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := [4]int{25000, 500, 26000, 25000}; tr.NewTotals != want {
+		t.Errorf("totals = %v, want %v", tr.NewTotals, want)
+	}
+	if want := [4]int{0, -1000, 1000, 0}; tr.Deltas != want {
+		t.Errorf("deltas = %v, want %v", tr.Deltas, want)
+	}
+	if m.RiichiSticks() != 0 {
+		t.Errorf("%d riichi sticks are left on the table", m.RiichiSticks())
+	}
+}
+
+func TestReplacementDrawEndsTemporaryFuriten(t *testing.T) {
+	g := newRound(t)
+	g.testSetHand(SeatSouth, parseTiles(t, "123m456p78s555z22p"))
+	g.wall.tiles[len(g.wall.tiles)-2] = tile.Tile{ID: tile.NorthWind} // the rinshan tile
+	offer(t, g, SeatWest, "6s")
+	mustStep(t, g, InputResolveClaims{})
+	offer(t, g, SeatWest, "9s")
+	if err := g.CheckRon(SeatSouth); !errors.Is(err, ErrFuritenRon) {
+		t.Fatalf("ron right after passing on 6s: %v, want furiten", err)
+	}
+	offer(t, g, SeatNorth, "5z")
+	mustStep(t, g, claim(SeatSouth, Claim{Kind: ClaimKan}))
+	mustStep(t, g, InputDiscard{Index: len(g.Hand(SeatSouth)) - 1})
+	mustStep(t, g, InputResolveClaims{})
+	offer(t, g, SeatWest, "9s")
+	if err := g.CheckRon(SeatSouth); err != nil {
+		t.Errorf("ron after the replacement draw: %v", err)
+	}
 }
