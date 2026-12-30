@@ -234,8 +234,8 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 						g.SetTestHand(s, concealed[3*len(melds):])
 					}
 					if kind == "tsumo" {
-						g.SetTestHand(game.SeatSouth, append(
-							slices.Clone(concealed[3*len(melds):]), win))
+						held := slices.Clone(concealed[3*len(melds):])
+						g.SetTestHand(game.SeatSouth, append(held, win))
 					}
 					g.SetTestRiichiDeclared(game.SeatSouth, true) // for the ura-dora line
 					g.SetTestState(game.StateRoundOver{Outcome: outcome})
