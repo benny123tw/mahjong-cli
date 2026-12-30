@@ -8,22 +8,21 @@ Accepted on 2026-05-02. Changed on 2026-12-30: a repeated hand gets a new wall.
 
 A bug in a mahjong game often needs one exact deal to show up. Tests need the same deal on every run.
 
-In the first design, the seed of a hand was the match seed plus the hand number. The hand number does not change when the dealer repeats, so the repeated hand had the same wall. A match in which the dealer won could then replay the same hand without end.
+In the first design, the seed of a hand was the match seed plus the hand number. The hand number does not change when the dealer repeats, so the repeated hand was the same deal again.
 
 ## Decision
 
-- `--seed` sets the seed of a match. Without the flag, the program picks one and prints it.
+- `--seed` sets the seed of a match. Without the flag, or with 0, the program picks one. It always prints the seed.
 - Each hand uses the match seed plus the number of hands already played, repeats included.
 - The random generator that shuffles the wall also makes the random choices of the bots.
 - Red fives replace normal fives before the shuffle, so the shuffle stays the only source of randomness in the wall.
 
-We rejected a cryptographic generator, because it cannot be seeded.
+We rejected random numbers from the operating system, because a match could then not be repeated.
 
 ## Consequences
 
-- The same seed and the same key presses give the same match.
-- A bug report only needs the seed and the key presses.
-- One more random choice in a bot changes the rest of that hand for every seed. Golden files may then need an update.
+- The same seed, options, and decisions of the player give the same match. A bug report needs these three.
+- One more random choice in a bot shifts all later random choices of that hand. Matches with an old seed can then go differently.
 - Hand 2 of seed 7 has the same wall as hand 1 of seed 8. This is harmless.
 
 ## Source

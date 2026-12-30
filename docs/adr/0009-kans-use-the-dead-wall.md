@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 2026-05-02.
+Accepted on 2026-05-02. Changed on 2026-12-30: the ura-dora indicators got their places.
 
 ## Context
 
@@ -16,11 +16,11 @@ A kan needs a replacement tile and one more dora indicator. At a real table, bot
 - One hand can have at most four kans, counted over all players. A kan is not allowed when the live wall is empty.
 - A player in riichi cannot declare a kan.
 
-The usual rule allows a concealed kan in riichi when it does not change the waits. That check compares the waits before and after the kan. We left it out, because the case is rare, and forbidding a legal kan is safer than allowing an illegal one.
+The usual rules allow a concealed kan in riichi under strict conditions. One of them is that the waits stay the same. We left this out, because the case is rare, and forbidding a legal kan is safer than allowing an illegal one.
 
 ## Consequences
 
-- A hand with kans lasts one draw longer per kan than under the usual rule, because the live wall does not shrink.
+- Each kan gives the hand one more draw than under the usual rule, because the live wall does not shrink.
 - The place of every tile in the dead wall is known from the seed, so a test can plant one.
 - Four kans by different players do not end the hand.
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 2026-05-02.
+Accepted on 2026-05-02. Changed on 2026-12-30: a riichi whose discard is ronned costs nothing.
 
 ## Context
 
@@ -31,7 +31,7 @@ The game does not have these rules:
 - abortive draws, such as nine terminals or four riichi
 - nagashi mangan and renhou
 - liability payments for a yakuman (pao)
-- a ban on swap-calling, which is a chi or pon followed by a discard of the same tile
+- a ban on swap-calling. A player may call a tile and then discard the same tile, or the tile at the other end of the sequence
 - bonus points for the final ranking
 
 ## Consequences

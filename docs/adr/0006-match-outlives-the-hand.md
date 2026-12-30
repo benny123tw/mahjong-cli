@@ -14,8 +14,8 @@ In the first design, the match held the points, and each hand kept a second coun
 
 - `Match` holds the dealer, the round wind, the hand number, and the honba. It creates a new `Game` for each hand.
 - `Game` holds everything about one hand. This includes the points and the riichi sticks, because a riichi changes them during the hand.
-- `Match` passes the points and the sticks from one `Game` to the next. There is only one copy at any time.
-- `ComputePayouts` is a pure function from an outcome to four point changes.
+- `Match` passes the points and the sticks from one `Game` to the next. Only the current `Game` is right about them.
+- `ComputePayouts` is a pure function. It takes the outcome, the dealer, the honba, and the sticks, and returns four point changes.
 - Players keep their seats for the whole match. The wind of a seat is computed from its distance to the dealer.
 
 We rejected one struct for the whole match, because it would have to reset most of its fields after every hand. We rejected moving the players between seats, because the human would then move around the screen.

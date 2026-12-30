@@ -20,9 +20,9 @@ cmd -> internal/play -> internal/game -> internal/riichi/{calc,score,yaku,hand,t
 - `internal/riichi` answers questions about one hand. It knows nothing about turns.
 - `internal/game` runs a hand and a match. It must not import `internal/play`, `cmd`, Bubble Tea, or Lip Gloss.
 - `internal/play` draws the game and turns key presses into engine inputs.
-- Everything is under `internal/`, so other modules cannot depend on it.
+- The engine and the TUI are under `internal/`, so other modules cannot import them.
 
-We rejected game state inside the Bubble Tea model, because the rules could then only be tested through the screen. We rejected a public `pkg/` API, because the API is still changing.
+We rejected game state inside the Bubble Tea model, because the rules would be harder to test and could not run on a server. We rejected a public `pkg/` API, because the API is still changing.
 
 ## Consequences
 

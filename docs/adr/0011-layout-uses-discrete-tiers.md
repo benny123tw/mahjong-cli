@@ -22,11 +22,11 @@ The terminal size selects one of four tiers:
 | Max | 120x36 | 10 |
 
 - Both the width and the height have to reach the minimum of a tier. A wide but short terminal gets the lower tier.
-- The table in `internal/play/layout.go` is the only place for these numbers.
-- A screen that is too large for the terminal is drawn a second time in a tight form. It drops empty rows and shortens the discards, but it keeps every seat, score, and tile of the player's hand.
+- These numbers are only in `internal/play/layout.go`.
+- A screen that is too large for the terminal is drawn a second time in a tight form. It drops empty rows and puts the discards of the top and bottom seats on one row each. It keeps every seat, every score, and the player's hand.
 - Unicode tiles and ASCII tiles are two implementations of one `Renderer` interface. `--ascii` selects one at the start.
 
-We rejected smooth scaling, because it needs rounding rules for tiles. We rejected one compact layout for all sizes, because it wastes the space of a normal terminal.
+We rejected smooth scaling, because it needs rounding rules for tiles. We rejected two tiers, because a medium terminal would then look the same as a large one.
 
 ## Consequences
 
