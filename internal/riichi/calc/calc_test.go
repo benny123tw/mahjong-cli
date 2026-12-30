@@ -139,3 +139,17 @@ func TestAnalyze_FourthKanTileCountsAsDora(t *testing.T) {
 		t.Errorf("DoraHan = %d, want 5", r.DoraHan)
 	}
 }
+
+func TestAnalyze_YakumanBeatsACountedYakumanOfEqualValue(t *testing.T) {
+	tiles, err := tile.Parse("222333444666m88m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Analyze(hand.Hand{Concealed: tiles, Winning: tiles[13], IsTsumo: true}, Context{
+		SeatWind: tile.SouthWind, RoundWind: tile.EastWind, Riichi: true,
+		Dora: []tile.Tile{{ID: tile.M1}, {ID: tile.M3}, {ID: tile.M5}},
+	})
+	if r == nil || len(r.YakuMatches) != 1 || r.YakuMatches[0].Name != "Suuankou" {
+		t.Errorf("result = %+v, want Suuankou", r)
+	}
+}
