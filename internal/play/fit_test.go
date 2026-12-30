@@ -71,11 +71,11 @@ func face(r Renderer, t tile.Tile) string {
 	return strings.TrimSpace(r.Tile(t)[0])
 }
 
-// meldSets are the melds that a seat can have, from none to the widest.
+// meldSets are examples of the melds that a seat can have.
 func meldSets(t *testing.T, from game.Seat) map[string][]game.Meld {
 	t.Helper()
 	pon := game.Meld{Kind: game.MeldPon, Tiles: tiles(t, "555p"), From: from}
-	chi := game.Meld{Kind: game.MeldChi, Tiles: tiles(t, "555p"), From: from}
+	chi := game.Meld{Kind: game.MeldChi, Tiles: tiles(t, "345p"), From: from}
 	ankan := game.Meld{Kind: game.MeldKan, KanKind: game.KanAnkan, Tiles: tiles(t, "5555p")}
 	return map[string][]game.Meld{
 		"closed":  nil,
@@ -84,6 +84,51 @@ func meldSets(t *testing.T, from game.Seat) map[string][]game.Meld {
 		"2 melds": {pon, chi},
 		"3 melds": {pon, chi, ankan},
 		"4 melds": {pon, chi, pon, ankan},
+	}
+}
+
+// fives counts the 5p in the melds.
+func fives(melds []game.Meld) int {
+	n := 0
+	for _, meld := range melds {
+		for _, x := range meld.Tiles {
+			if x.ID == tile.P5 {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// TestCentreKeepsAGapBeforeTheRightSeat covers the widest text of each row.
+func TestCentreKeepsAGapBeforeTheRightSeat(t *testing.T) {
+	for _, size := range screenSizes {
+		t.Run(size.String(), func(t *testing.T) {
+			gm := game.NewMatch(7)
+			gm.SetTestHandIndex(4) // South 1
+			g := gm.CurrentGame()
+			g.SetTestHand(HumanSeat, tiles(t, "1111m2222m123p777z"))
+			g.SetTestState(game.StateAwaitingDiscard{Player: HumanSeat})
+			for _, id := range []uint8{tile.M1, tile.M2} { // two more dora indicators
+				if _, err := g.Step(game.InputDeclareAnkan{TileID: id}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			g.SetTestRiichiDeclared(HumanSeat, true)
+			m := NewWithMatch(size.renderer, gm)
+			updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+			m = updated.(Model)
+			centre := ansiStyle.ReplaceAllString(m.renderCentreInfo(), "")
+			_, width, _ := m.zones()
+			for line := range strings.SplitSeq(centre, "\n") {
+				if w := lipgloss.Width(line); w != width || !strings.HasSuffix(line, " ") {
+					t.Errorf("%d of %d columns, without a gap at the end: %q", w, width, line)
+				}
+			}
+			for _, want := range []string{"South 1", "25000", "Dora"} {
+				wantShown(t, centre, want, 1)
+			}
+		})
 	}
 }
 
@@ -123,19 +168,26 @@ func TestPlayLayoutFitsLateInAHand(t *testing.T) {
 				if name == "closed" {
 					wantShown(t, screen, ansiStyle.ReplaceAllString(m.badge("riichi"), ""), 4)
 				}
+				want := map[string]int{}
 				for _, h := range held {
-					wantShown(t, screen, face(size.renderer, h), 1)
+					want[face(size.renderer, h)]++
 				}
 				for _, d := range tiles(t, discards)[1:] {
-					wantShown(t, screen, face(size.renderer, d), 4)
+					want[face(size.renderer, d)] += 4
 				}
-				if len(melds) > 0 && len(melds) <= 2 {
-					n := 0
-					for _, meld := range melds {
-						n += len(meld.Tiles)
-					}
-					wantShown(t, screen, face(size.renderer, tiles(t, "5p")[0]), 4*n)
+				for f, n := range want {
+					wantShown(t, screen, f, n)
 				}
+				seats := 4
+				if len(melds) > 2 {
+					seats = 1 // the other seats fold some of them
+				}
+				wantShown(
+					t,
+					screen,
+					face(size.renderer, tile.Tile{ID: tile.P5}),
+					seats*fives(melds),
+				)
 				if t.Failed() {
 					t.Log("\n" + screen)
 				}
@@ -194,24 +246,39 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 					screen := wantFit(t, updated.(Model).renderEndPanel(), size)
 
 					wantShown(t, screen, endPanelFooter, 1)
-					wantShown(t, screen, "(→", 4)
+					m = updated.(Model)
 					for s := range game.Seat(4) {
 						wantShown(t, screen, seatLabel(s), 2) // the hand and the points
+						points := fmt.Sprintf(
+							"%d (→%d)",
+							m.pendingTransition.Deltas[s],
+							m.pendingTransition.NewTotals[s],
+						)
+						wantShown(t, screen, points, 1)
 					}
+					want := map[string]int{}
 					for _, h := range concealed[3*len(melds):] {
-						wantShown(t, screen, face(size.renderer, h), 4)
+						want[face(size.renderer, h)] += 4
 					}
-					n := 0
-					for _, meld := range melds {
-						n += len(meld.Tiles)
+					if kind != "ryuukyoku" {
+						want[face(size.renderer, win)]++
 					}
-					wantShown(t, screen, face(size.renderer, tiles(t, "5p")[0]), 4*n)
+					for f, n := range want {
+						wantShown(t, screen, f, n)
+					}
+					wantShown(
+						t,
+						screen,
+						face(size.renderer, tile.Tile{ID: tile.P5}),
+						4*fives(melds),
+					)
 					if kind == "ryuukyoku" {
 						wantShown(t, screen, "tenpai", 2)
 						wantShown(t, screen, "noten", 2)
 					} else {
-						wantShown(t, screen, "[W]", 1)
+						wantShown(t, "\n"+screen, "\n[W] ", 1)
 						wantShown(t, screen, "Ura-dora: ", 1)
+						wantShown(t, screen, "Han 10 · Fu 30 · Base", 1)
 						for _, y := range result.YakuMatches {
 							wantShown(t, strings.Join(strings.Fields(screen), " "), y.Name, 1)
 						}

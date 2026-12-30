@@ -890,8 +890,7 @@ func (m Model) widestFit(forms ...string) string {
 }
 
 // screenWidth is the column budget of the parts that span the whole screen.
-// Falls back to the Default tier minimum (80) before any WindowSizeMsg has been
-// received so existing callers and tests render exactly as before.
+// Before the first WindowSizeMsg, it is the minimum width of the Default tier.
 func (m Model) screenWidth() int {
 	if m.width <= 0 {
 		w, _ := tierMinSize(TierDefault, m.isASCII())
@@ -1017,14 +1016,14 @@ func (m Model) renderCentreInfo() string {
 	format := "Round: %s\nHonba:  %d\nWall:   %d\nDora:   %s\nYou:    South · %d"
 	longest := lipgloss.Width("You:    South · 25000 [RIICHI]")
 	if centreW < longest {
-		format = "Round: %s\nHonba: %d\nWall: %d\nDora: %s\nYou: South · %d"
-		longest = lipgloss.Width("25000 [RIICHI]") // the last row wraps before the score
+		format = "Round %s\nHonba %d\nWall %d\nDora %s\nYou\nSouth · %d"
+		longest = lipgloss.Width("Round South 1")
 	}
 	lines := strings.Split(
 		fmt.Sprintf(format, handLabel, honba, wall, m.doraIndicators(), humanScore), "\n",
 	)
 	for i, line := range lines {
-		if i == len(lines)-1 {
+		if strings.HasPrefix(line, "You") {
 			lines[i] = m.seatHeading(HumanSeat, line)
 		} else {
 			lines[i] = labelStyle.Render(line)
@@ -1033,6 +1032,7 @@ func (m Model) renderCentreInfo() string {
 	return lipgloss.NewStyle().
 		Width(centreW).
 		PaddingLeft(max(0, min(5, centreW-longest-1))).
+		PaddingRight(1).
 		Render(strings.Join(lines, "\n"))
 }
 
