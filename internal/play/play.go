@@ -1007,7 +1007,7 @@ func (m Model) renderCentreInfo() string {
 }
 
 // seatHeading renders the label of a seat, with a marker after riichi. In a
-// narrow zone, the marker wraps together with the score.
+// narrow zone, the marker wraps to the next row.
 func (m Model) seatHeading(s game.Seat, label string) string {
 	heading := labelStyle.Render(label)
 	if m.game != nil && m.game.IsRiichiDeclared(s) {

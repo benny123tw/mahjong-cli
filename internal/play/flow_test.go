@@ -523,6 +523,24 @@ func TestWinPanelShowsUradoraOnlyAfterRiichi(t *testing.T) {
 	}
 }
 
+func TestWinPanelShowsTheUradoraOfTheWinner(t *testing.T) {
+	for riichi, want := range map[game.Seat]bool{game.SeatWest: true, HumanSeat: false} {
+		gm := game.NewMatch(7)
+		g := gm.CurrentGame()
+		g.SetTestRiichiDeclared(riichi, true)
+		g.SetTestState(game.StateRoundOver{Outcome: game.OutcomeTsumo{
+			Winner: game.SeatWest,
+			Tile:   g.Hand(game.SeatWest)[0],
+			Result: &calc.Result{Award: score.Compute(1, 30, false, true, false)},
+		}})
+		panel := NewWithMatch(UnicodeRenderer{}, gm).renderEndPanel()
+		if got := strings.Contains(panel, "Ura-dora"); got != want {
+			t.Errorf("West wins, %s in riichi: ura-dora shown = %v, want %v",
+				seatLabel(riichi), got, want)
+		}
+	}
+}
+
 func TestRiichiMarkerOnTheSeatLabel(t *testing.T) {
 	zones := map[game.Seat]func(Model) string{
 		game.SeatEast:  Model.renderKamichaColumn,

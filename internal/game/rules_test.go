@@ -560,18 +560,23 @@ func TestUradoraCountsOnlyForARiichiWinner(t *testing.T) {
 		wantHan     int
 	}{
 		{"no riichi", false, false, 0, 0},
-		{"riichi", true, false, 1, 1},
+		{"riichi", true, false, 1, 2},
 		{"kan without riichi", false, true, 0, 1}, // the kan-dora
-		{"kan and riichi", true, true, 2, 1 + 2},
+		{"kan and riichi", true, true, 2, 1 + 2 + 2},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newRound(t)
-			// The first indicator misses. All others are a 2m, for the 3m of South.
+			// Only the kan-dora (3m, one in the hand) and the first two ura-dora (2p,
+			// two in the hand) hit. A tile from any other slot misses.
 			g.doraIndicators = parseTiles(t, "1z")
-			for i := len(g.wall.tiles) - deadWallSize; i < len(g.wall.tiles); i++ {
-				g.wall.tiles[i] = tile.Tile{ID: tile.M2}
+			deadWall := g.wall.tiles[len(g.wall.tiles)-deadWallSize:]
+			for i := range deadWall {
+				deadWall[i] = tile.Tile{ID: tile.EastWind}
 			}
+			deadWall[deadWallSize-3] = tile.Tile{ID: tile.M2}
+			deadWall[deadWallSize-10] = tile.Tile{ID: tile.P1}
+			deadWall[deadWallSize-11] = tile.Tile{ID: tile.P1}
 			g.testSetHand(SeatSouth, parseTiles(t, "1m2m3m4p5p6p7s8s5z5z5z2p2p"))
 			g.SetTestRiichiDeclared(SeatSouth, tc.riichi)
 			if tc.kan {
