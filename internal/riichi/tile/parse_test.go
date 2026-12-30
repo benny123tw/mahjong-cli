@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// TestParse_TileMappingExample exercises the example tile-mapping table
-// from specs/hand-calculator/spec.md.
+// TestParse_TileMappingExample covers normal tiles, a red five, and honors.
 func TestParse_TileMappingExample(t *testing.T) {
 	cases := []struct {
 		input    string

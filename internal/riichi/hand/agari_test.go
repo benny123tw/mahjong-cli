@@ -66,7 +66,7 @@ func TestDecompose_Kokushi(t *testing.T) {
 	}
 }
 
-// Spec scenario: chiitoitsu requires seven distinct pairs.
+// Chiitoitsu requires seven distinct pairs.
 // A hand with 4 of one tile (as two same-value pairs) falls through to
 // standard-form check.
 func TestDecompose_FourOfAKindNotChiitoitsu(t *testing.T) {

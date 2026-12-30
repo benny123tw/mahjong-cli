@@ -5,9 +5,7 @@ a hand-calculator (`mahjong calc`). Built in Go with Bubble Tea and Lip Gloss.
 
 The play screen is a full hanchan (East and South rounds) against three bots;
 the calculator analyzes a 13- or 14-tile hand and reports shanten/machi or full
-yaku/fu/score breakdowns. The whole codebase is developed
-spec-first via [Spectra](https://github.com/spectra-app/spectra) — specs live
-in `openspec/specs/`, archived change history in `openspec/changes/archive/`.
+yaku/fu/score breakdowns.
 
 ## Install
 
@@ -109,9 +107,7 @@ internal/riichi/
   ├── yaku/                # yaku detectors
   ├── score/               # han/fu/base/payout tables
   └── calc/                # top-level Analyze entry point
-openspec/
-  ├── specs/               # capability specs (play-screen, game-loop, ...)
-  └── changes/archive/     # archived change proposals + delta specs
+docs/adr/                  # architecture decision records
 ```
 
 ## Development
@@ -122,14 +118,8 @@ go test -race ./...     # with race detector (CI uses this)
 golangci-lint run ./...
 ```
 
-Spec-driven workflow via Spectra slash commands (in Claude Code):
-
-```
-/spectra-discuss   # structure a discussion before coding
-/spectra-propose   # create proposal + design + specs + tasks
-/spectra-apply     # implement the tasks
-/spectra-archive   # archive completed change + sync delta specs
-```
+The decisions behind the design, including the house rules of the game, are in
+[`docs/adr/`](docs/adr/).
 
 CI runs `go test -race ./...` and `golangci-lint run ./...` on every push and
 PR to `main`.
