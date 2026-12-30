@@ -71,7 +71,7 @@ func (m Model) renderWinPanel(
 	rows := []string{statusStyle.Render(header), ""}
 	rows = append(rows, m.renderRevealRows(winner, loser, winTile, isChankanResult(result))...)
 	rows = append(rows, "")
-	rows = append(rows, labelStyle.Render(formatYakuList(result)))
+	rows = append(rows, labelStyle.Render(formatYakuList(result, m.screenWidth())))
 	rows = append(rows, labelStyle.Render(formatTotals(result)))
 	rows = append(rows, labelStyle.Render(m.deltasRow(
 		m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
@@ -212,9 +212,9 @@ func (m Model) renderSeatHand(tiles []tile.Tile, winTile *tile.Tile) string {
 	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
 }
 
-// formatYakuList lists the yaku, the dora, and their han. A yakuman has a fixed
-// value, so its han are left out.
-func formatYakuList(r *calc.Result) string {
+// formatYakuList lists the yaku, the dora, and their han, in lines of at most
+// width columns. A yakuman has a fixed value, so its han are left out.
+func formatYakuList(r *calc.Result, width int) string {
 	if r == nil || len(r.YakuMatches) == 0 {
 		return "Yaku: (none)"
 	}
@@ -229,7 +229,8 @@ func formatYakuList(r *calc.Result) string {
 	if r.DoraHan > 0 {
 		parts = append(parts, fmt.Sprintf("Dora %d", r.DoraHan))
 	}
-	return "Yaku: " + strings.Join(parts, " · ")
+	parts[0] = "Yaku: " + parts[0]
+	return strings.Join(pack(parts, " · ", width), "\n")
 }
 
 // formatTotals renders the numbers that lead to the points.

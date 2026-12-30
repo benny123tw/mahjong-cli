@@ -448,7 +448,7 @@ func TestWinPanelListsEverythingThatScores(t *testing.T) {
 		DoraHan:     2, Han: 3, Fu: 40,
 		Award: score.Compute(3, 40, false, false, false),
 	}
-	if got, want := formatYakuList(normal), "Yaku: Riichi 1 · Dora 2"; got != want {
+	if got, want := formatYakuList(normal, 80), "Yaku: Riichi 1 · Dora 2"; got != want {
 		t.Errorf("yaku = %q, want %q", got, want)
 	}
 	yakuman := &calc.Result{
@@ -456,7 +456,7 @@ func TestWinPanelListsEverythingThatScores(t *testing.T) {
 		Han:         13, Fu: 60,
 		Award: score.Compute(13, 60, false, false, true),
 	}
-	got := formatYakuList(yakuman) + " / " + formatTotals(yakuman)
+	got := formatYakuList(yakuman, 80) + " / " + formatTotals(yakuman)
 	if want := "Yaku: Suuankou / Yakuman · Base 8000"; got != want {
 		t.Errorf("yakuman = %q, want %q", got, want)
 	}
