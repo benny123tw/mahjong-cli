@@ -20,7 +20,7 @@ import (
 // these vars exist so existing tests don't need to be reworded each time the
 // table is reorganized.
 var (
-	defaultKamiZoneWidth, _, _ = zoneWidths(TierDefault)
+	defaultKamiZoneWidth, _, _ = zoneWidths(TierDefault, false)
 	defaultTierWidth, _        = tierMinSize(TierDefault, false)
 )
 
@@ -1383,7 +1383,7 @@ func TestRenderOpenMeldsMarkerPointsAtCalledTile(t *testing.T) {
 	})
 
 	m := NewWithGame(UnicodeRenderer{}, g)
-	out := m.renderOpenMeldsForSeat(game.SeatSouth)
+	out := strings.Join(m.renderMelds(game.SeatSouth), " ")
 
 	r := UnicodeRenderer{}
 	m2Glyph := strings.Join(r.Tile(tile.Tile{ID: tile.M2}), "\n")
@@ -1435,7 +1435,7 @@ func TestRenderOpenMeldsAnkanKeepsMarkerAsPrefix(t *testing.T) {
 	})
 
 	m := NewWithGame(UnicodeRenderer{}, g)
-	out := m.renderOpenMeldsForSeat(game.SeatSouth)
+	out := strings.Join(m.renderMelds(game.SeatSouth), " ")
 
 	r := UnicodeRenderer{}
 	eastGlyph := strings.Join(r.Tile(tile.Tile{ID: tile.EastWind}), "\n")
@@ -2684,7 +2684,7 @@ func TestRenderOpponentMeldsTruncatesWithKMore(t *testing.T) {
 	}
 }
 
-func TestRenderOpenMeldsForSeatRendersCorrectSeatMelds(t *testing.T) {
+func TestRenderMeldsRendersCorrectSeatMelds(t *testing.T) {
 	g := game.New(7)
 	// Plant a pon of M1 from South onto SeatEast.
 	g.SetTestMeld(game.SeatEast, game.Meld{
@@ -2710,24 +2710,24 @@ func TestRenderOpenMeldsForSeatRendersCorrectSeatMelds(t *testing.T) {
 	m1Glyph := strings.Join(r.Tile(tile.Tile{ID: tile.M1}), "\n")
 	eastGlyph := strings.Join(r.Tile(tile.Tile{ID: tile.EastWind}), "\n")
 
-	eastOut := m.renderOpenMeldsForSeat(game.SeatEast)
+	eastOut := strings.Join(m.renderMelds(game.SeatEast), " ")
 	if !strings.Contains(eastOut, m1Glyph) {
-		t.Errorf("renderOpenMeldsForSeat(SeatEast) missing 1m glyph. Output:\n%s", eastOut)
+		t.Errorf("renderMelds(SeatEast) missing 1m glyph. Output:\n%s", eastOut)
 	}
 	if !strings.Contains(eastOut, "[S]") {
 		t.Errorf(
-			"renderOpenMeldsForSeat(SeatEast) missing [S] marker (called from South). Output:\n%s",
+			"renderMelds(SeatEast) missing [S] marker (called from South). Output:\n%s",
 			eastOut,
 		)
 	}
 
-	northOut := m.renderOpenMeldsForSeat(game.SeatNorth)
+	northOut := strings.Join(m.renderMelds(game.SeatNorth), " ")
 	if !strings.Contains(northOut, eastGlyph) {
-		t.Errorf("renderOpenMeldsForSeat(SeatNorth) missing EastWind glyph. Output:\n%s", northOut)
+		t.Errorf("renderMelds(SeatNorth) missing EastWind glyph. Output:\n%s", northOut)
 	}
 	if !strings.Contains(northOut, "[A]") {
 		t.Errorf(
-			"renderOpenMeldsForSeat(SeatNorth) missing [A] marker for ankan. Output:\n%s",
+			"renderMelds(SeatNorth) missing [A] marker for ankan. Output:\n%s",
 			northOut,
 		)
 	}
@@ -2735,7 +2735,7 @@ func TestRenderOpenMeldsForSeatRendersCorrectSeatMelds(t *testing.T) {
 	// Cross-seat isolation: SeatEast's output must NOT contain SeatNorth's tiles.
 	if strings.Contains(eastOut, eastGlyph) {
 		t.Errorf(
-			"renderOpenMeldsForSeat(SeatEast) leaked SeatNorth's EastWind tiles. Output:\n%s",
+			"renderMelds(SeatEast) leaked SeatNorth's EastWind tiles. Output:\n%s",
 			eastOut,
 		)
 	}

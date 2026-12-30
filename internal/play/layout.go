@@ -1,12 +1,14 @@
 package play
 
+import (
+	"strings"
+
+	"charm.land/lipgloss/v2"
+)
+
 // Tier identifies one of four breakpoint-derived layout sizes for the play
 // screen. Higher tiers correspond to wider/taller terminals and unlock denser
 // pond rows and wider zones.
-//
-// The breakpoint table is canonical here and mirrored in
-// openspec/specs/play-screen/spec.md ("Play Screen Layout Breakpoints"). Any
-// change to one MUST change the other.
 type Tier int
 
 const (
@@ -39,10 +41,10 @@ var tiers = [4]tierConfig{
 		minWidth:       60,
 		minHeight:      20,
 		minHeightASCII: 24,
-		tilesPerRow:    4,
-		kami:           16,
-		centre:         24,
-		shimo:          16,
+		tilesPerRow:    6,
+		kami:           23, // the longest seat label, "Shimocha · West · 25000"
+		centre:         16,
+		shimo:          23,
 	},
 	TierDefault: {
 		minWidth:       80,
@@ -115,13 +117,22 @@ func tierFor(width, height int, ascii bool) (Tier, bool) {
 // zoneWidths returns the (kamicha, centre, shimocha) column budgets for the
 // given tier. The sum is at most the tier's minimum width; remaining columns
 // absorb lipgloss padding.
-func zoneWidths(tier Tier) (kami, centre, shimo int) {
+//
+// An ASCII tile is wider than a glyph, so in ASCII mode the side zones grow to
+// hold a full pond row, and the centre gives up the columns.
+func zoneWidths(tier Tier, ascii bool) (kami, centre, shimo int) {
 	c := tiers[tier]
-	return c.kami, c.centre, c.shimo
+	kami, shimo = c.kami, c.shimo
+	if ascii {
+		pondRow := c.tilesPerRow * ASCIIPondRenderer{}.Width()
+		kami, shimo = max(kami, pondRow), max(shimo, pondRow)
+	}
+	width, _ := tierMinSize(tier, ascii)
+	return kami, min(c.centre, width-kami-shimo), shimo
 }
 
 // pondTilesPerRow returns the per-pond-row tile count for the given tier
-// (4 / 6 / 8 / 10 for Floor / Default / Expanded / Max).
+// (6 / 6 / 8 / 10 for Floor / Default / Expanded / Max).
 func pondTilesPerRow(tier Tier) int {
 	return tiers[tier].tilesPerRow
 }
@@ -148,4 +159,55 @@ func tierMinSize(tier Tier, ascii bool) (w, h int) {
 		h = c.minHeightASCII
 	}
 	return w, h
+}
+
+// fit draws a screen, and draws it again in the tight form when it is too large
+// for the terminal. See Model.tight.
+func (m Model) fit(draw func(Model) string) string {
+	screen := draw(m)
+	if m.width == 0 ||
+		(lipgloss.Width(screen) <= m.width && lipgloss.Height(screen) <= m.height) {
+		return screen
+	}
+	tight := m
+	tight.tight = true
+	return draw(tight)
+}
+
+// stack joins the parts of a screen with an empty row between them. The tight
+// form keeps only the empty rows that the terminal has room for, and drops the
+// top ones first.
+func (m Model) stack(parts ...string) string {
+	gaps := len(parts) - 1
+	if m.tight {
+		gaps = m.height
+		for _, part := range parts {
+			gaps -= lipgloss.Height(part)
+		}
+	}
+	rows := make([]string, 0, 2*len(parts))
+	for i, part := range parts {
+		if i > 0 && len(parts)-i <= gaps {
+			rows = append(rows, "")
+		}
+		rows = append(rows, part)
+	}
+	return strings.Join(rows, "\n")
+}
+
+// pack joins blocks into lines of at most width columns, with sep between the
+// blocks of a line. A block that is wider than that gets a line of its own.
+func pack(blocks []string, sep string, width int) []string {
+	var lines []string
+	for _, block := range blocks {
+		if last := len(lines) - 1; last >= 0 {
+			line := lipgloss.JoinHorizontal(lipgloss.Top, lines[last], sep, block)
+			if lipgloss.Width(line) <= width {
+				lines[last] = line
+				continue
+			}
+		}
+		lines = append(lines, block)
+	}
+	return lines
 }

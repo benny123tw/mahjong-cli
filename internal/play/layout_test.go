@@ -65,27 +65,40 @@ func TestZoneWidths(t *testing.T) {
 	tests := []struct {
 		name       string
 		tier       Tier
-		minWidth   int
+		ascii      bool
 		wantKami   int
 		wantCentre int
 		wantShimo  int
 	}{
-		{"floor", TierFloor, 60, 16, 24, 16},
-		{"default", TierDefault, 80, 20, 36, 20},
-		{"expanded", TierExpanded, 100, 28, 40, 28},
-		{"max", TierMax, 120, 32, 48, 32},
+		{"floor", TierFloor, false, 23, 14, 23},
+		{"default", TierDefault, false, 20, 36, 20},
+		{"expanded", TierExpanded, false, 28, 40, 28},
+		{"max", TierMax, false, 32, 48, 32},
+		{"ascii floor", TierFloor, true, 24, 16, 24},
+		{"ascii default", TierDefault, true, 24, 32, 24},
+		{"ascii expanded", TierExpanded, true, 32, 36, 32},
+		{"ascii max", TierMax, true, 40, 40, 40},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			kami, centre, shimo := zoneWidths(tt.tier)
+			kami, centre, shimo := zoneWidths(tt.tier, tt.ascii)
 			if kami != tt.wantKami || centre != tt.wantCentre || shimo != tt.wantShimo {
-				t.Errorf("zoneWidths(%v) = (%d, %d, %d), want (%d, %d, %d)",
-					tt.tier, kami, centre, shimo,
+				t.Errorf("zoneWidths(%v, %v) = (%d, %d, %d), want (%d, %d, %d)",
+					tt.tier, tt.ascii, kami, centre, shimo,
 					tt.wantKami, tt.wantCentre, tt.wantShimo)
 			}
-			if sum := kami + centre + shimo; sum > tt.minWidth {
-				t.Errorf("zoneWidths(%v) sum %d > tier min width %d",
-					tt.tier, sum, tt.minWidth)
+			minWidth, _ := tierMinSize(tt.tier, tt.ascii)
+			if sum := kami + centre + shimo; sum > minWidth {
+				t.Errorf("zoneWidths(%v, %v) sum %d > tier min width %d",
+					tt.tier, tt.ascii, sum, minWidth)
+			}
+			tileWidth := UnicodeRenderer{}.Width()
+			if tt.ascii {
+				tileWidth = ASCIIPondRenderer{}.Width()
+			}
+			if row := pondTilesPerRow(tt.tier) * tileWidth; row > min(kami, shimo) {
+				t.Errorf("a pond row of %d columns breaks in zones of %d and %d",
+					row, kami, shimo)
 			}
 		})
 	}
@@ -97,7 +110,7 @@ func TestPondTilesPerRow(t *testing.T) {
 		tier Tier
 		want int
 	}{
-		{"floor", TierFloor, 4},
+		{"floor", TierFloor, 6},
 		{"default", TierDefault, 6},
 		{"expanded", TierExpanded, 8},
 		{"max", TierMax, 10},
