@@ -113,6 +113,56 @@ func TestAdvanceFromOutcomeDealerTenpaiRyuukyokuRenchan(t *testing.T) {
 	}
 }
 
+func TestHonbaGrowsUntilANonDealerWins(t *testing.T) {
+	m := NewMatch(7)
+	won := mockResult(1000, 240)
+	for _, step := range []struct {
+		name       string
+		outcome    Outcome
+		wantHand   int
+		wantHonba  int
+		wantDeltas [numSeats]int
+	}{
+		{"draw, dealer noten", OutcomeRyuukyoku{}, 1, 1, [numSeats]int{}},
+		{
+			"draw, dealer in tenpai",
+			OutcomeRyuukyoku{TenpaiPlayers: []Seat{SeatSouth}},
+			1, 2,
+			[numSeats]int{-1000, 3000, -1000, -1000},
+		},
+		{
+			"dealer wins",
+			OutcomeRon{Winner: SeatSouth, Loser: SeatEast, Result: won},
+			1, 3,
+			[numSeats]int{-1600, 1600, 0, 0},
+		},
+		{
+			"draw, only a non-dealer in tenpai",
+			OutcomeRyuukyoku{TenpaiPlayers: []Seat{SeatEast}},
+			2, 4,
+			[numSeats]int{3000, -1000, -1000, -1000},
+		},
+		{
+			"non-dealer wins",
+			OutcomeRon{Winner: SeatEast, Loser: SeatNorth, Result: won},
+			3, 0,
+			[numSeats]int{2200, 0, 0, -2200},
+		},
+	} {
+		tr, err := m.AdvanceFromOutcome(step.outcome)
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if m.HandIndex() != step.wantHand || m.Honba() != step.wantHonba {
+			t.Errorf("%s: hand %d honba %d, want hand %d honba %d",
+				step.name, m.HandIndex(), m.Honba(), step.wantHand, step.wantHonba)
+		}
+		if tr.Deltas != step.wantDeltas {
+			t.Errorf("%s: deltas %v, want %v", step.name, tr.Deltas, step.wantDeltas)
+		}
+	}
+}
+
 func TestAdvanceFromOutcomeRoundWindTransitions(t *testing.T) {
 	m := NewMatch(7)
 	// Drive 4 non-renchan hands: each is non-dealer ron from the seat to the dealer's right.
@@ -136,24 +186,27 @@ func TestAdvanceFromOutcomeRoundWindTransitions(t *testing.T) {
 }
 
 func TestMatchEndsOnHanchanCompletion(t *testing.T) {
-	m := NewMatch(7)
-	m.SetTestHandIndex(7) // South 4
-	dealer := m.Dealer()
-	nonDealer := dealer.Next()
-	o := OutcomeRon{Winner: nonDealer, Loser: dealer, Result: mockResult(1000, 240)}
-
-	tr, err := m.AdvanceFromOutcome(o)
-	if err != nil {
-		t.Fatalf("AdvanceFromOutcome at South 4 returned err: %v", err)
-	}
-	if !m.IsFinished() {
-		t.Errorf("IsFinished after South 4 non-renchan = false, want true")
-	}
-	if m.FinalOutcome() == nil || m.FinalOutcome().Reason != "hanchan-complete" {
-		t.Errorf("FinalOutcome = %+v, want Reason=hanchan-complete", m.FinalOutcome())
-	}
-	if tr.MatchOutcome == nil {
-		t.Errorf("TransitionResult.MatchOutcome is nil, want populated")
+	for name, o := range map[string]Outcome{
+		"non-dealer wins":    OutcomeRon{Winner: SeatEast, Loser: SeatNorth, Result: mockResult(1000, 240)},
+		"draw, dealer noten": OutcomeRyuukyoku{},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := NewMatch(7)
+			m.SetTestHandIndex(7) // South 4, North is the dealer
+			tr, err := m.AdvanceFromOutcome(o)
+			if err != nil {
+				t.Fatalf("AdvanceFromOutcome at South 4 returned err: %v", err)
+			}
+			if !m.IsFinished() {
+				t.Fatal("IsFinished after South 4 non-renchan = false, want true")
+			}
+			if m.FinalOutcome().Reason != "hanchan-complete" {
+				t.Errorf("FinalOutcome = %+v, want Reason=hanchan-complete", m.FinalOutcome())
+			}
+			if tr.MatchOutcome == nil {
+				t.Errorf("TransitionResult.MatchOutcome is nil, want populated")
+			}
+		})
 	}
 }
 

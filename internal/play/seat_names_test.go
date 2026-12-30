@@ -62,7 +62,7 @@ func TestSeatNamesFollowTheDealer(t *testing.T) {
 			m := tableInHand(t, UnicodeRenderer{}, index)
 			screen := plain(resize(m, 100, 30).View().Content)
 			for _, text := range []string{
-				want.hand + "  ·  Honba 0",
+				fmt.Sprintf("%s  ·  Honba %d", want.hand, index), // every hand was a draw
 				"Seat: " + want.you + "  ·",
 				"You:    " + want.you + " · 25000",
 				"Shimocha · " + want.shimocha + " · 25000",
@@ -200,11 +200,12 @@ func TestStandingsNameTheWindsOfTheLastHand(t *testing.T) {
 		Result: &calc.Result{Award: score.Compute(1, 30, false, false, false)},
 	})
 	screen := plain(pressKey(t, m, "x").View().Content)
+	// The win is worth 1000, and 300 more for the honba of the draw in East 1.
 	want := `
-  South         43000
+  South         43300
   North         31000
   West          26500
-  East (you)     -500
+  East (you)     -800
 `
 	wantShown(t, screen, want, 1)
 	wantShown(t, screen, "tobi: East (you)", 1)
