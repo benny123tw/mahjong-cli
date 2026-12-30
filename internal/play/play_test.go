@@ -24,9 +24,8 @@ var (
 	defaultTierWidth, _        = tierMinSize(TierDefault, false)
 )
 
-// TestWindowSizeMsgUpdatesModelAndSelectsTier matches the example table in
-// the play-screen spec ("Window Size Captured On Model"): every dimension
-// case must capture width/height onto the Model AND yield the expected tier
+// TestWindowSizeMsgUpdatesModelAndSelectsTier asserts that every dimension
+// case captures width/height onto the Model AND yields the expected tier
 // selection from `tierFor`. The 120×24 case is load-bearing — it asserts the
 // height-clamp rule (a wide-but-short terminal renders at Default, not Max).
 func TestWindowSizeMsgUpdatesModelAndSelectsTier(t *testing.T) {
@@ -174,10 +173,10 @@ func TestSpaceInCallWindowRecordsPass(t *testing.T) {
 	}
 }
 
-// TestRenderHandInsertsGapBeforeDrawnTile confirms the Play Screen Layout
-// drawn-tile separator: in AwaitingDiscard{Human} with 14 tiles, the rendered
-// hand shows the leftmost 13 densely concatenated, then a one-tile-slot gap
-// of horizontal whitespace, then the 14th tile.
+// TestRenderHandInsertsGapBeforeDrawnTile confirms the drawn-tile separator.
+// In AwaitingDiscard{Human} with 14 tiles, the rendered hand shows the
+// leftmost 13 densely concatenated, then a one-tile-slot gap of horizontal
+// whitespace, then the 14th tile.
 func TestRenderHandInsertsGapBeforeDrawnTile(t *testing.T) {
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, []tile.Tile{
@@ -1712,8 +1711,8 @@ func TestEndPanelFooterReplacesActionFooter(t *testing.T) {
 	}
 }
 
-// TestEndPanelRyuukyokuLabelsAndPayments parameterized over all 5 cases from
-// the ryuukyoku-payment example table (0/4, 1/3, 2/2, 3/1, 4/0).
+// TestEndPanelRyuukyokuLabelsAndPayments covers all 5 splits of tenpai and
+// noten seats (0/4, 1/3, 2/2, 3/1, 4/0).
 func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -1724,7 +1723,7 @@ func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 		{
 			name:   "0 tenpai (0/4)",
 			tenpai: []game.Seat{},
-			// Per spec: 0 tenpai → all deltas 0.
+			// 0 tenpai → all deltas 0.
 			expectations: [4]string{"noten", "noten", "noten", "noten"},
 		},
 		{
@@ -1748,7 +1747,7 @@ func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 		{
 			name:   "4 tenpai (4/0)",
 			tenpai: []game.Seat{game.SeatEast, game.SeatSouth, game.SeatWest, game.SeatNorth},
-			// Per spec: 4 tenpai → all deltas 0.
+			// 4 tenpai → all deltas 0.
 			expectations: [4]string{"tenpai", "tenpai", "tenpai", "tenpai"},
 		},
 	}
@@ -2120,9 +2119,8 @@ func TestEndPanelMaxTierFitsFourteenTileHandsWithMelds(t *testing.T) {
 }
 
 // TestOpponentZonesUnchangedWithZeroMelds asserts that when no opponent
-// has any open melds, the per-zone rendering is structurally identical
-// to the pre-change output: label, optional pond, no extra blank line
-// where the meld block would have gone.
+// has any open melds, each zone has only its label and an optional pond,
+// with no blank line in place of the melds.
 func TestOpponentZonesUnchangedWithZeroMelds(t *testing.T) {
 	m := game.NewMatch(7)
 	model := NewWithMatch(UnicodeRenderer{}, m)
@@ -2212,7 +2210,9 @@ func TestOpponentZonesIncludeMelds(t *testing.T) {
 	}
 }
 
-// TestHumanKanLegalAcrossStates parameterized over the 5 cases.
+// TestHumanKanLegalAcrossStates asserts that K is live for an ankan or a
+// shouminkan, and not after riichi, without four of a kind, or outside the
+// human's own turn.
 func TestHumanKanLegalAcrossStates(t *testing.T) {
 	makeFiller := func() []tile.Tile {
 		return []tile.Tile{

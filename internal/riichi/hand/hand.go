@@ -212,7 +212,7 @@ func (d Decomposition) TripletConcealed(m Meld, h Hand) bool {
 }
 
 // CanonicalString is a stable lexicographic representation used for
-// deterministic tie-break in Decomposition Selection.
+// a deterministic tie-break when two decompositions score the same.
 func (d Decomposition) CanonicalString() string {
 	tokens := make([]string, 0, len(d.Melds))
 	for _, m := range d.Melds {

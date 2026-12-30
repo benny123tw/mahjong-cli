@@ -15,7 +15,7 @@ func tilesToStrings(ids []uint8) []string {
 	return out
 }
 
-// Spec example table: shanten and machi by shape.
+// Shanten and machi by shape.
 func TestShantenAndMachi_ExampleTable(t *testing.T) {
 	cases := []struct {
 		name        string

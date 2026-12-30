@@ -113,7 +113,7 @@ const (
 // to the wall constructor so the per-hand wall picks up red fives (or not)
 // in line with the match-level option.
 //
-//nolint:revive // GameOptions intentionally pairs with MatchOptions per the add-akadora design; "Options" alone is ambiguous at call sites that thread both through Match → Game.
+//nolint:revive // GameOptions intentionally pairs with MatchOptions; "Options" alone is ambiguous at call sites that thread both through Match → Game.
 type GameOptions struct {
 	Akadora bool
 }

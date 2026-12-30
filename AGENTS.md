@@ -23,7 +23,7 @@ Three of them are easy to break by accident:
 
 - `internal/game` must not import the TUI ([0001](docs/adr/0001-engine-does-not-know-the-tui.md)).
 - A seat is a place at the table, not a wind ([0006](docs/adr/0006-match-outlives-the-hand.md)). Use `Game.SeatWindFor` for the wind.
-- Rules for wins, calls, and kans belong in `internal/game/legality.go` ([0007](docs/adr/0007-the-engine-owns-legality.md)).
+- Only `internal/game/legality.go` answers whether a seat may win, call, or declare a kan. It uses the tile checks in `call.go` ([0007](docs/adr/0007-the-engine-owns-legality.md)).
 
 ## Commits
 
