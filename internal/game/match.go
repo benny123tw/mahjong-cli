@@ -110,7 +110,8 @@ func (m *Match) RoundWind() uint8 { return m.roundWind }
 // HandIndex returns the 0-indexed hand number (0 = East 1, 7 = South 4).
 func (m *Match) HandIndex() int { return m.handIndex }
 
-// Honba returns the consecutive renchan counter for this hand index.
+// Honba returns the number of hands in a row that ended in a draw or a win of
+// the dealer.
 func (m *Match) Honba() int { return m.honba }
 
 // RiichiSticks returns the number of 1000-point sticks on the table. The next
@@ -190,20 +191,24 @@ func (m *Match) AdvanceFromOutcome(o Outcome) (TransitionResult, error) {
 	}
 
 	renchan := m.isRenchan(o)
+	_, draw := o.(OutcomeRyuukyoku)
 
 	m.handsPlayed++
-	if renchan {
+	if renchan || draw {
 		m.honba++
 	} else {
-		m.handIndex++
 		m.honba = 0
+	}
+	if !renchan {
+		m.handIndex++
 		m.dealer = m.dealer.Next()
 		if m.handIndex == 4 {
 			m.roundWind = tile.SouthWind
 		}
 	}
 
-	// A seat below 0 ends the match at once, before the last hand is counted.
+	// A seat below 0 ends the match at once. After the last hand, tobi is still the
+	// reason.
 	if s := slices.IndexFunc(g.scores[:], func(p int) bool { return p < 0 }); s >= 0 {
 		m.outcome = &MatchOutcome{Reason: "tobi", BustSeat: Seat(s)}
 	} else if m.handIndex >= hanchanLength {

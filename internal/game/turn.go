@@ -538,7 +538,8 @@ func (g *Game) interrupt() {
 //   - Ippatsu: seat is in riichi and the ippatsu window is still open
 //     (closed by any call or by the seat's own next discard).
 //   - DoubleRiichi: seat declared riichi on its first turn, before any call.
-//   - Haitei: tsumo on the very last live-wall tile.
+//   - Haitei: tsumo on the very last live-wall tile. The replacement tile of a
+//     kan is not one, even when the kan emptied the live wall.
 //   - Houtei: ron on a discard that left the live wall empty.
 //   - Tenhou, Chiihou: the dealer or a non-dealer wins by tsumo on its first
 //     turn, before any call.
@@ -554,7 +555,7 @@ func (g *Game) contextForWin(winner Seat, isTsumo bool) calc.Context {
 		Ippatsu:      g.riichiDeclared[winner] && g.ippatsuLive[winner],
 		DoubleRiichi: g.doubleRiichi[winner],
 	}
-	if isTsumo && g.wall.LiveRemaining() == 0 {
+	if isTsumo && g.wall.LiveRemaining() == 0 && !g.lastDrawWasRinshan[winner] {
 		ctx.Haitei = true
 	}
 	if !isTsumo && g.wall.LiveRemaining() == 0 {

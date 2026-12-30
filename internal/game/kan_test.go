@@ -301,6 +301,10 @@ func TestChankanRonPreemptsShouminkan(t *testing.T) {
 		}
 		t.Errorf("chankan yaku not in result; got yaku list: %v", yakuNames)
 	}
+	if live, dora := g.wall.LiveRemaining(), len(g.doraIndicators); live != 70 || dora != 1 {
+		t.Errorf("after a robbed kan: %d live tiles and %d dora indicators, want 70 and 1",
+			live, dora)
+	}
 	// Verify the pon meld was NOT upgraded (chankan pre-empts the kan).
 	melds := g.Melds(SeatSouth)
 	if len(melds) != 1 || melds[0].Kind != MeldPon || melds[0].KanKind != KanNone {

@@ -205,19 +205,28 @@ func TestDrawReturnsFalseWhenLiveWallIsExhausted(t *testing.T) {
 	}
 }
 
-func TestRinshanDoesNotConsumeLiveWall(t *testing.T) {
-	w := NewWall(7)
-	_ = w.Deal()
-	before := w.LiveRemaining()
-	tile, ok := w.RinshanDraw()
-	if !ok {
-		t.Fatalf("RinshanDraw returned ok=false on first call")
-	}
-	if tile.ID == 0 && tile.Red {
-		t.Errorf("RinshanDraw returned zero tile") // sanity
-	}
-	if w.LiveRemaining() != before {
-		t.Errorf("LiveRemaining after RinshanDraw = %d, want %d", w.LiveRemaining(), before)
+func TestEachKanTakesTheLastTileOfTheLiveWall(t *testing.T) {
+	for kans := range maxKansPerRound + 1 {
+		w := NewWall(7)
+		w.Deal()
+		w.Draw()
+		want := w.allTiles()[4*13+1 : 4*13+70-kans]
+		for range kans {
+			w.RinshanDraw()
+		}
+		if got := w.LiveRemaining(); got != len(want) {
+			t.Errorf("%d kans: live wall remaining = %d, want %d", kans, got, len(want))
+		}
+		var drawn []tile.Tile
+		for x, ok := w.Draw(); ok; x, ok = w.Draw() {
+			drawn = append(drawn, x)
+		}
+		if !slices.Equal(drawn, want) {
+			t.Errorf("%d kans: the next draws are\n%v, want\n%v", kans, drawn, want)
+		}
+		if _, ok := w.RinshanDraw(); ok || w.LiveRemaining() != 0 {
+			t.Errorf("%d kans: a kan on the empty live wall got a tile", kans)
+		}
 	}
 }
 

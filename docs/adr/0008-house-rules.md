@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 2026-05-02. Changed on 2026-12-30: a riichi whose discard is ronned costs nothing.
+Accepted on 2026-05-02. Changed on 2026-12-30: a riichi whose discard is ronned costs nothing. Changed on 2026-12-31: every exhaustive draw adds a honba.
 
 ## Context
 
@@ -23,7 +23,8 @@ Riichi has no single rule set. Clubs and online clients differ on several points
 | 13 or more han without a yakuman | It pays a yakuman |
 | 4 han 30 fu and 3 han 60 fu | They are not rounded up to mangan |
 | The dealer is in tenpai at an exhaustive draw | The dealer repeats, and honba goes up by one |
-| The dealer is not in tenpai at an exhaustive draw | The dealer changes, and honba goes back to 0 |
+| The dealer is not in tenpai at an exhaustive draw | The dealer changes, and honba goes up by one |
+| A player other than the dealer wins | The dealer changes, and honba goes back to 0 |
 | A discard that declares riichi is ronned | The riichi does not count, and the player keeps the 1000 points |
 
 The game does not have these rules:
@@ -36,7 +37,6 @@ The game does not have these rules:
 
 ## Consequences
 
-- Most sets of rules add a honba after a draw even when the dealer is not in tenpai. This game does not.
 - A single ron winner keeps the payout code simple, because it never has to split honba and riichi sticks.
 - `MatchOptions` is the place for a new rule switch. Red fives are the only one today.
 

@@ -121,8 +121,7 @@ func (w *Wall) Deal() DealResult {
 // Draw pops one tile from the front of the live wall. Returns ok=false once
 // the live wall is exhausted (dead wall is reserved and never draws via Draw).
 func (w *Wall) Draw() (tile.Tile, bool) {
-	live := len(w.tiles) - deadWallSize
-	if w.drawIndex >= live {
+	if w.LiveRemaining() == 0 {
 		return tile.Tile{}, false
 	}
 	t := w.tiles[w.drawIndex]
@@ -131,8 +130,9 @@ func (w *Wall) Draw() (tile.Tile, bool) {
 }
 
 // LiveRemaining returns the number of tiles still drawable from the live wall.
+// Each kan moves the last live tile to the dead wall, which keeps 14 tiles.
 func (w *Wall) LiveRemaining() int {
-	live := len(w.tiles) - deadWallSize
+	live := len(w.tiles) - deadWallSize - w.kansDrawn
 	return live - w.drawIndex
 }
 
@@ -146,15 +146,13 @@ func (w *Wall) KanAvailable() bool {
 }
 
 // RinshanDraw pulls a replacement tile from the dead wall after a kan
-// declaration. The tile is taken from a fixed slot reserved for rinshan
-// (does not consume from the live wall — `LiveRemaining()` is unchanged).
-// Returns ok=false when 4 kans have already been drawn this round (max
-// per riichi rules).
+// declaration. The tile is taken from a fixed slot reserved for rinshan, and
+// `LiveRemaining()` goes down by one. Returns ok=false when no kan is available.
 //
 // Layout: rinshan slot k (0-indexed) sits at `tiles[len-2-2*k]`. Slot 0
 // is one position to the left of the initial dora indicator (`tiles[len-1]`).
 func (w *Wall) RinshanDraw() (tile.Tile, bool) {
-	if w.kansDrawn >= maxKansPerRound {
+	if !w.KanAvailable() {
 		return tile.Tile{}, false
 	}
 	idx := len(w.tiles) - 2 - 2*w.kansDrawn
@@ -168,8 +166,8 @@ func (w *Wall) RinshanDraw() (tile.Tile, bool) {
 // is appended to the game's `doraIndicators` list and counted toward dora
 // han at win time.
 //
-// Layout: kan-dora slot k (0-indexed) sits at `tiles[len-3-2*k]`, two
-// positions to the left of the corresponding rinshan slot.
+// Layout: kan-dora slot k (0-indexed) sits at `tiles[len-3-2*k]`, one
+// position to the left of the corresponding rinshan slot.
 func (w *Wall) RevealKanDora() tile.Tile {
 	idx := len(w.tiles) - 3 - 2*w.kanDoraRevealed
 	t := w.tiles[idx]

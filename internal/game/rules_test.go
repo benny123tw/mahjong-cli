@@ -36,7 +36,10 @@ func offer(t *testing.T, g *Game, from Seat, discard string) {
 	g.testSetState(StateAwaitingClaims{Discard: d, Discarder: from})
 }
 
-func emptyLiveWall(g *Game) { g.wall.drawIndex = len(g.wall.tiles) - deadWallSize }
+// leaveLive draws from the live wall until n tiles are left.
+func leaveLive(g *Game, n int) { g.wall.drawIndex += g.wall.LiveRemaining() - n }
+
+func emptyLiveWall(g *Game) { leaveLive(g, 0) }
 
 func snapshot(g *Game) string { return fmt.Sprintf("%+v %+v", *g, *g.wall) }
 
@@ -316,6 +319,59 @@ func TestRinshanTileIsTheWinningTile(t *testing.T) {
 	if !hasYaku(o, "Rinshan kaihou") {
 		t.Errorf("yaku = %v, want Rinshan kaihou", o.Result.YakuMatches)
 	}
+}
+
+// A kan with one tile left in the live wall takes that tile, so the discard after
+// it is the last one of the hand.
+func TestKanNearTheEndOfTheLiveWall(t *testing.T) {
+	kan := func(t *testing.T, live int, replacement uint8) *Game {
+		g := newRound(t)
+		g.testSetHand(SeatSouth, parseTiles(t, "2m3m4m5m4p5p6p7s8s9s5z5z5z"))
+		g.testSetHand(SeatWest, parseTiles(t, "1m2m3m4p5p6p7s8s5s5s2p2p2p"))
+		g.wall.tiles[len(g.wall.tiles)-2] = tile.Tile{ID: replacement}
+		leaveLive(g, live)
+		offer(t, g, SeatEast, "5z")
+		mustStep(t, g, claim(SeatSouth, Claim{Kind: ClaimKan}))
+		return g
+	}
+
+	t.Run("a win on the replacement tile is not haitei", func(t *testing.T) {
+		g := kan(t, 1, tile.M2)
+		mustStep(t, g, InputDeclareTsumo{})
+		o := outcomeOf(t, g)
+		if !hasYaku(o, "Rinshan kaihou") || hasYaku(o, "Haitei raoyue") {
+			t.Errorf("yaku = %v, want rinshan without haitei", o.(OutcomeTsumo).Result.YakuMatches)
+		}
+	})
+	t.Run("a win on the next discard is houtei", func(t *testing.T) {
+		g := kan(t, 1, tile.S9)
+		mustStep(t, g, InputDiscard{Index: len(g.Hand(SeatSouth)) - 1})
+		mustStep(t, g, claim(SeatWest, Claim{Kind: ClaimRon}))
+		if o := outcomeOf(t, g); !hasYaku(o, "Houtei raoyui") {
+			t.Errorf("yaku = %v, want houtei", o.(OutcomeRon).Result.YakuMatches)
+		}
+	})
+	t.Run("nobody draws after the next discard", func(t *testing.T) {
+		g := kan(t, 1, tile.NorthWind)
+		mustStep(t, g, InputDiscard{Index: len(g.Hand(SeatSouth)) - 1})
+		mustStep(t, g, InputResolveClaims{})
+		mustStep(t, g, InputDraw{})
+		if o, ok := outcomeOf(t, g).(OutcomeRyuukyoku); !ok {
+			t.Errorf("outcome = %#v, want a draw", o)
+		}
+	})
+	t.Run("a win on the last live tile after a kan is haitei", func(t *testing.T) {
+		g := kan(t, 2, tile.NorthWind)
+		mustStep(t, g, InputDiscard{Index: len(g.Hand(SeatSouth)) - 1})
+		mustStep(t, g, InputResolveClaims{})
+		g.wall.tiles[g.wall.drawIndex] = tile.Tile{ID: tile.S9}
+		mustStep(t, g, InputDraw{})
+		mustStep(t, g, InputDeclareTsumo{})
+		o := outcomeOf(t, g)
+		if !hasYaku(o, "Haitei raoyue") || hasYaku(o, "Rinshan kaihou") {
+			t.Errorf("yaku = %v, want haitei without rinshan", o.(OutcomeTsumo).Result.YakuMatches)
+		}
+	})
 }
 
 func TestAnkanKeepsTheHandClosed(t *testing.T) {

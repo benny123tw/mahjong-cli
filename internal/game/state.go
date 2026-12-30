@@ -146,8 +146,8 @@ type InputResolveClaims struct {
 // InputDeclareAnkan — only valid in StateAwaitingDiscard. Declares a
 // concealed kan when the active seat's hand contains exactly 4 tiles
 // matching `TileID`. On success, the four tiles become a MeldKan with
-// KanKind=KanAnkan, the engine reveals an additional dora indicator,
-// pulls a rinshan replacement tile, and stays in AwaitingDiscard.
+// KanKind=KanAnkan, the engine pulls a rinshan replacement tile, reveals an
+// additional dora indicator, and stays in AwaitingDiscard.
 type InputDeclareAnkan struct {
 	TileID uint8
 }

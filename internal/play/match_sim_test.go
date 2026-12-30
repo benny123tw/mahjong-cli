@@ -127,17 +127,14 @@ func checkPoints(t *testing.T, m Model) {
 func checkTiles(t *testing.T, g *game.Game) {
 	t.Helper()
 	var visible []tile.Tile
-	kans := 0
 	for s := range game.Seat(4) {
 		visible = slices.Concat(visible, g.Hand(s), g.Discards(s))
 		for _, m := range g.Melds(s) {
 			visible = append(visible, m.Tiles...)
-			if m.Kind == game.MeldKan {
-				kans++
-			}
 		}
 	}
-	if want := 4*13 + (70 - g.Wall().LiveRemaining()) + kans; len(visible) != want {
+	// A kan takes a replacement tile, and the live wall gives one up for it.
+	if want := 4*13 + (70 - g.Wall().LiveRemaining()); len(visible) != want {
 		t.Fatalf("%d tiles outside the wall, want %d", len(visible), want)
 	}
 	counts, reds := map[uint8]int{}, map[uint8]int{}
