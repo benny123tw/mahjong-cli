@@ -597,3 +597,50 @@ func TestReplacementDrawEndsTemporaryFuriten(t *testing.T) {
 		t.Errorf("ron after the replacement draw: %v", err)
 	}
 }
+
+func TestUradoraCountsOnlyForARiichiWinner(t *testing.T) {
+	tests := []struct {
+		name        string
+		riichi, kan bool
+		wantUra     int // indicators
+		wantHan     int
+	}{
+		{"no riichi", false, false, 0, 0},
+		{"riichi", true, false, 1, 2},
+		{"kan without riichi", false, true, 0, 1}, // the kan-dora
+		{"kan and riichi", true, true, 2, 1 + 2 + 2},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newRound(t)
+			// Only the kan-dora (3m, one in the hand) and the first two ura-dora (2p,
+			// two in the hand) hit. A tile from any other slot misses.
+			g.doraIndicators = parseTiles(t, "1z")
+			deadWall := g.wall.tiles[len(g.wall.tiles)-deadWallSize:]
+			for i := range deadWall {
+				deadWall[i] = tile.Tile{ID: tile.EastWind}
+			}
+			deadWall[deadWallSize-3] = tile.Tile{ID: tile.M2}
+			deadWall[deadWallSize-10] = tile.Tile{ID: tile.P1}
+			deadWall[deadWallSize-11] = tile.Tile{ID: tile.P1}
+			g.testSetHand(SeatSouth, parseTiles(t, "1m2m3m4p5p6p7s8s5z5z5z2p2p"))
+			g.SetTestRiichiDeclared(SeatSouth, tc.riichi)
+			if tc.kan {
+				g.testSetHand(SeatEast, parseTiles(t, "9s1m4m7m1p4p7p1s4s7z7z7z7z2z"))
+				g.testSetState(StateAwaitingDiscard{Player: SeatEast})
+				mustStep(t, g, InputDeclareAnkan{TileID: tile.Chun})
+				mustStep(t, g, InputDiscard{Index: 0})
+			} else {
+				offer(t, g, SeatEast, "9s")
+			}
+			mustStep(t, g, claim(SeatSouth, Claim{Kind: ClaimRon}))
+
+			if got := outcomeOf(t, g).(OutcomeRon).Result.DoraHan; got != tc.wantHan {
+				t.Errorf("dora han = %d, want %d", got, tc.wantHan)
+			}
+			if got := g.UradoraIndicators(SeatSouth); len(got) != tc.wantUra {
+				t.Errorf("ura-dora indicators = %v, want %d", got, tc.wantUra)
+			}
+		})
+	}
+}

@@ -250,3 +250,38 @@ func TestRevealKanDoraReturnsDifferentSlotFromRinshan(t *testing.T) {
 		t.Logf("rinshan and kanDora share ID %d (low-probability sample collision)", rinshan.ID)
 	}
 }
+
+func TestDeadWallTilesHaveOneRole(t *testing.T) {
+	w := NewWall(7)
+	deadWall := w.tiles[len(w.tiles)-deadWallSize:]
+	for i := range deadWall {
+		deadWall[i] = tile.Tile{ID: uint8(i)}
+	}
+	for i := range len(w.tiles) - deadWallSize {
+		w.tiles[i] = tile.Tile{ID: tile.Chun}
+	}
+
+	roles := map[tile.Tile][]string{}
+	add := func(role string, tiles ...tile.Tile) {
+		for _, x := range tiles {
+			roles[x] = append(roles[x], role)
+		}
+	}
+	add("dora", w.Deal().DoraIndicator)
+	for range maxKansPerRound {
+		x, _ := w.RinshanDraw()
+		add("rinshan", x)
+		add("kan-dora", w.RevealKanDora())
+	}
+	add("ura-dora", w.UradoraIndicators(1+maxKansPerRound)...)
+
+	for i := range deadWallSize {
+		x := tile.Tile{ID: uint8(i)}
+		if len(roles[x]) != 1 {
+			t.Errorf("dead-wall tile %d has the roles %v, want exactly one", i, roles[x])
+		}
+	}
+	if live := roles[tile.Tile{ID: tile.Chun}]; live != nil {
+		t.Errorf("a live-wall tile has the roles %v", live)
+	}
+}

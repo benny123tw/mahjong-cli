@@ -500,3 +500,149 @@ func TestAHandWithoutAWinningShapeIsNotCalledYakuless(t *testing.T) {
 		t.Errorf("ron: message = %q", m.ackText)
 	}
 }
+
+func TestWinPanelShowsUradoraOnlyAfterRiichi(t *testing.T) {
+	for _, size := range []struct {
+		renderer      Renderer
+		width, height int
+	}{
+		{UnicodeRenderer{}, 60, 20},
+		{ASCIIRenderer{}, 64, 24},
+		{UnicodeRenderer{}, 80, 24},
+		{ASCIIRenderer{}, 80, 24},
+	} {
+		for _, riichi := range []bool{false, true} {
+			t.Run(
+				fmt.Sprintf("%T/%d/riichi=%v", size.renderer, size.width, riichi),
+				func(t *testing.T) {
+					gm := game.NewMatch(7)
+					g := gm.CurrentGame()
+					g.SetTestHand(game.SeatWest, tiles(t, noten))
+					g.SetTestHand(game.SeatNorth, tiles(t, noten))
+					g.SetTestHand(game.SeatSouth, tiles(t, tenpai))
+					g.SetTestRiichiDeclared(game.SeatSouth, riichi)
+					g.SetTestHand(game.SeatEast, tiles(t, "9s147m147p14s7777z2z"))
+					g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatEast})
+					for _, in := range []game.Input{
+						game.InputDeclareAnkan{TileID: tile.Chun}, game.InputDiscard{Index: 0},
+					} {
+						if _, err := g.Step(in); err != nil {
+							t.Fatal(err)
+						}
+					}
+					m := NewWithMatch(size.renderer, gm)
+					updated, _ := m.Update(
+						tea.WindowSizeMsg{Width: size.width, Height: size.height},
+					)
+					screen := pressKey(t, updated.(Model), "r").View().Content
+
+					if !strings.Contains(screen, "RON") {
+						t.Fatalf("no win panel:\n%s", screen)
+					}
+					if h := lipgloss.Height(screen); h > size.height {
+						t.Errorf("panel is %d rows high", h)
+					}
+					if !riichi {
+						if strings.Contains(screen, "Ura-dora") {
+							t.Errorf("ura-dora shown without riichi:\n%s", screen)
+						}
+						return
+					}
+					ura := g.UradoraIndicators(game.SeatSouth)
+					if len(ura) != 2 {
+						t.Fatalf("%d ura-dora indicators after a kan, want 2", len(ura))
+					}
+					want := "Ura-dora: " + ura[0].String() + " " + ura[1].String()
+					if !strings.Contains(screen, want) {
+						t.Errorf("panel does not show %q:\n%s", want, screen)
+					}
+				},
+			)
+		}
+	}
+}
+
+func TestWinPanelShowsTheUradoraOfTheWinner(t *testing.T) {
+	for riichi, want := range map[game.Seat]bool{game.SeatWest: true, HumanSeat: false} {
+		gm := game.NewMatch(7)
+		g := gm.CurrentGame()
+		g.SetTestRiichiDeclared(riichi, true)
+		g.SetTestState(game.StateRoundOver{Outcome: game.OutcomeTsumo{
+			Winner: game.SeatWest,
+			Tile:   g.Hand(game.SeatWest)[0],
+			Result: &calc.Result{Award: score.Compute(1, 30, false, true, false)},
+		}})
+		panel := NewWithMatch(UnicodeRenderer{}, gm).renderEndPanel()
+		if got := strings.Contains(panel, "Ura-dora"); got != want {
+			t.Errorf("West wins, %s in riichi: ura-dora shown = %v, want %v",
+				seatLabel(riichi), got, want)
+		}
+	}
+}
+
+func TestRiichiMarkerOnTheSeatLabel(t *testing.T) {
+	zones := map[game.Seat]func(Model) string{
+		game.SeatEast:  Model.renderKamichaColumn,
+		game.SeatSouth: Model.renderCentreInfo,
+		game.SeatWest:  Model.renderShimochaColumn,
+		game.SeatNorth: Model.renderToimenRow,
+	}
+	for _, size := range []struct {
+		renderer      Renderer
+		marker        string
+		width, height int
+	}{
+		{UnicodeRenderer{}, "[RIICHI]", 60, 20},
+		{ASCIIRenderer{}, "(riichi)", 64, 24},
+		{UnicodeRenderer{}, "[RIICHI]", 80, 24},
+		{ASCIIRenderer{}, "(riichi)", 80, 24},
+	} {
+		// The long pond makes the side columns the tallest part of their row.
+		for _, pond := range []string{"1234m", "123456789m1234p"} {
+			show := func(t *testing.T, riichi ...game.Seat) (Model, string) {
+				t.Helper()
+				m, g := newTable(t)
+				m.renderer = size.renderer
+				for s := range game.Seat(4) {
+					g.SetTestPond(s, tiles(t, pond))
+				}
+				for _, s := range riichi {
+					g.SetTestRiichiDeclared(s, true)
+				}
+				updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+				m = updated.(Model)
+				return m, m.View().Content
+			}
+			name := fmt.Sprintf("%T/%d/%s", size.renderer, size.width, pond)
+			before, plain := show(t)
+			if strings.Contains(plain, size.marker) {
+				t.Errorf("%s: a marker without riichi:\n%s", name, plain)
+			}
+			for seat, zone := range zones {
+				t.Run(name+"/"+seatLabel(seat), func(t *testing.T) {
+					m, screen := show(t, seat)
+					if !strings.Contains(zone(m), size.marker) {
+						t.Errorf("the zone of the seat has no marker:\n%s", zone(m))
+					}
+					if n := strings.Count(screen, size.marker); n != 1 {
+						t.Errorf("%d markers on the screen, want 1:\n%s", n, screen)
+					}
+					// View pads a short layout, which would hide an added row.
+					rows, want := lipgloss.Height(
+						m.renderLayout(),
+					), lipgloss.Height(
+						before.renderLayout(),
+					)
+					if rows != want {
+						t.Errorf("layout is %d rows high, %d without riichi", rows, want)
+					}
+					for line := range strings.Lines(screen) {
+						if w := lipgloss.Width(strings.TrimRight(line, "\n")); w > size.width {
+							t.Errorf("line is %d columns wide: %q", w, line)
+						}
+					}
+				})
+			}
+		}
+	}
+}

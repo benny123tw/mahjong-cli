@@ -245,6 +245,16 @@ func (g *Game) DoraIndicators() []tile.Tile {
 	return out
 }
 
+// UradoraIndicators returns the ura-dora indicators that count for the seat if
+// it wins: one for each revealed dora indicator after riichi, else none. They
+// are hidden from the players until the seat wins.
+func (g *Game) UradoraIndicators(s Seat) []tile.Tile {
+	if !g.riichiDeclared[s] {
+		return nil
+	}
+	return g.wall.UradoraIndicators(len(g.doraIndicators))
+}
+
 // Step advances the state machine in response to an input. Returns
 // ErrInvalidInputForState when the input doesn't apply to the current state.
 func (g *Game) Step(in Input) (Event, error) {
@@ -540,6 +550,7 @@ func (g *Game) contextForWin(winner Seat, isTsumo bool) calc.Context {
 		SeatWind:     g.SeatWindFor(winner),
 		RoundWind:    g.roundWind,
 		Dora:         g.doraIndicators,
+		Uradora:      g.UradoraIndicators(winner),
 		Riichi:       g.riichiDeclared[winner],
 		Ippatsu:      g.riichiDeclared[winner] && g.ippatsuLive[winner],
 		DoubleRiichi: g.doubleRiichi[winner],
