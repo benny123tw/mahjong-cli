@@ -522,3 +522,70 @@ func TestWinPanelShowsUradoraOnlyAfterRiichi(t *testing.T) {
 		}
 	}
 }
+
+func TestRiichiMarkerOnTheSeatLabel(t *testing.T) {
+	zones := map[game.Seat]func(Model) string{
+		game.SeatEast:  Model.renderKamichaColumn,
+		game.SeatSouth: Model.renderCentreInfo,
+		game.SeatWest:  Model.renderShimochaColumn,
+		game.SeatNorth: Model.renderToimenRow,
+	}
+	for _, size := range []struct {
+		renderer      Renderer
+		marker        string
+		width, height int
+	}{
+		{UnicodeRenderer{}, "[RIICHI]", 60, 20},
+		{ASCIIRenderer{}, "(riichi)", 64, 24},
+		{UnicodeRenderer{}, "[RIICHI]", 80, 24},
+		{ASCIIRenderer{}, "(riichi)", 80, 24},
+	} {
+		// The long pond makes the side columns the tallest part of their row.
+		for _, pond := range []string{"1234m", "123456789m1234p"} {
+			show := func(t *testing.T, riichi ...game.Seat) (Model, string) {
+				t.Helper()
+				m, g := newTable(t)
+				m.renderer = size.renderer
+				for s := range game.Seat(4) {
+					g.SetTestPond(s, tiles(t, pond))
+				}
+				for _, s := range riichi {
+					g.SetTestRiichiDeclared(s, true)
+				}
+				updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+				m = updated.(Model)
+				return m, m.View().Content
+			}
+			name := fmt.Sprintf("%T/%d/%s", size.renderer, size.width, pond)
+			before, plain := show(t)
+			if strings.Contains(plain, size.marker) {
+				t.Errorf("%s: a marker without riichi:\n%s", name, plain)
+			}
+			for seat, zone := range zones {
+				t.Run(name+"/"+seatLabel(seat), func(t *testing.T) {
+					m, screen := show(t, seat)
+					if !strings.Contains(zone(m), size.marker) {
+						t.Errorf("the zone of the seat has no marker:\n%s", zone(m))
+					}
+					if n := strings.Count(screen, size.marker); n != 1 {
+						t.Errorf("%d markers on the screen, want 1:\n%s", n, screen)
+					}
+					// View pads a short layout, which would hide an added row.
+					rows, want := lipgloss.Height(
+						m.renderLayout(),
+					), lipgloss.Height(
+						before.renderLayout(),
+					)
+					if rows != want {
+						t.Errorf("layout is %d rows high, %d without riichi", rows, want)
+					}
+					for line := range strings.Lines(screen) {
+						if w := lipgloss.Width(strings.TrimRight(line, "\n")); w > size.width {
+							t.Errorf("line is %d columns wide: %q", w, line)
+						}
+					}
+				})
+			}
+		}
+	}
+}

@@ -823,7 +823,7 @@ var (
 	focusedTileStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Bold(true)
 	greyedKeyStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 	liveKeyStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
-	furitenBadgeStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
+	warningBadgeStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
 )
 
 func (m Model) renderLayout() string {
@@ -903,7 +903,7 @@ func (m Model) renderToimenRow() string {
 	if m.match != nil {
 		score = m.match.Scores()[game.SeatNorth]
 	}
-	label := labelStyle.Render(fmt.Sprintf("        Toimen — North · %d", score))
+	label := m.seatHeading(game.SeatNorth, fmt.Sprintf("        Toimen — North · %d", score))
 	melds := m.renderOpponentMelds(game.SeatNorth, m.toimenZoneWidth())
 	row := m.renderBackRow(13)
 	pond := renderPondZone(m.Pond(game.SeatNorth), m.renderer, pondTilesPerRow(m.tier()))
@@ -953,7 +953,7 @@ func (m Model) toimenZoneWidth() int {
 }
 
 func (m Model) renderKamichaColumn() string {
-	label := labelStyle.Render("Kamicha · East" + m.scoreSuffix(game.SeatEast))
+	label := m.seatHeading(game.SeatEast, "Kamicha · East"+m.scoreSuffix(game.SeatEast))
 	kamiW, _, _ := zoneWidths(m.tier())
 	melds := m.renderOpponentMelds(game.SeatEast, kamiW)
 	pond := renderPondZone(m.Pond(game.SeatEast), m.renderer, pondTilesPerRow(m.tier()))
@@ -968,7 +968,7 @@ func (m Model) renderKamichaColumn() string {
 }
 
 func (m Model) renderShimochaColumn() string {
-	label := labelStyle.Render("Shimocha · West" + m.scoreSuffix(game.SeatWest))
+	label := m.seatHeading(game.SeatWest, "Shimocha · West"+m.scoreSuffix(game.SeatWest))
 	_, _, shimoW := zoneWidths(m.tier())
 	melds := m.renderOpponentMelds(game.SeatWest, shimoW)
 	pond := renderPondZone(m.Pond(game.SeatWest), m.renderer, pondTilesPerRow(m.tier()))
@@ -995,14 +995,34 @@ func (m Model) renderCentreInfo() string {
 		honba = m.match.Honba()
 		humanScore = m.match.Scores()[HumanSeat]
 	}
-	return labelStyle.Render(fmt.Sprintf(
-		"     Round: %s\n     Honba:  %d\n     Wall:   %d\n     Dora:   %s\n     You:    South · %d",
+	info := labelStyle.Render(fmt.Sprintf(
+		"     Round: %s\n     Honba:  %d\n     Wall:   %d\n     Dora:   %s",
 		handLabel,
 		honba,
 		wall,
 		m.doraIndicators(),
-		humanScore,
 	))
+	you := m.seatHeading(HumanSeat, fmt.Sprintf("     You:    South · %d", humanScore))
+	return info + "\n" + you
+}
+
+// seatHeading renders the label of a seat, with a marker after riichi. In a
+// narrow zone, the marker wraps together with the score.
+func (m Model) seatHeading(s game.Seat, label string) string {
+	heading := labelStyle.Render(label)
+	if m.game != nil && m.game.IsRiichiDeclared(s) {
+		heading += " " + m.badge("riichi")
+	}
+	return heading
+}
+
+// badge renders a short warning: red "[TEXT]" in Unicode mode, plain "(text)" in
+// ASCII mode.
+func (m Model) badge(text string) string {
+	if m.isASCII() {
+		return "(" + text + ")"
+	}
+	return warningBadgeStyle.Render("[" + strings.ToUpper(text) + "]")
 }
 
 func (m Model) renderPlayerPond() string {
@@ -1313,10 +1333,7 @@ func (m Model) renderFuritenBadge() string {
 	if !m.game.IsFuriten(HumanSeat) {
 		return ""
 	}
-	if _, isASCII := m.renderer.(ASCIIRenderer); isASCII {
-		return "(furiten)"
-	}
-	return furitenBadgeStyle.Render("[FURITEN]")
+	return m.badge("furiten")
 }
 
 // renderPeekLine shows the waits of the human's hand. On the human's turn, it
