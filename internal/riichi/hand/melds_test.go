@@ -41,8 +41,8 @@ func TestShantenIsZeroWhenHandHasMoreThanFourBlocks(t *testing.T) {
 	}
 }
 
-// randomHand deals 13 tiles from a full wall. Half of the hands come from one
-// suit plus honors, because dense hands have many overlapping blocks.
+// randomHand deals 13 tiles from a full wall. Half of the hands come from only
+// 16 kinds of tiles, because dense hands have many overlapping blocks.
 func randomHand(r *rand.Rand) Hand {
 	var wall []tile.Tile
 	dense := r.IntN(2) == 0

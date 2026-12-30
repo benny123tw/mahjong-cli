@@ -58,11 +58,8 @@ func TestAnalyze_NoYakuReturnsNil(t *testing.T) {
 }
 
 func TestAnalyze_DecompositionSelectionPicksHigherScoring(t *testing.T) {
-	// A hand that admits both chiitoitsu (2 han, 25 fu) and standard (lower-scoring)
-	// decompositions: 2m3m4m 2m3m4m 5p6p7p 5p6p7p 8s8s with iipeikou under standard.
-	// Chiitoitsu: 2 han 25 fu. Standard with iipeikou (concealed): 1 han.
-	// Plus tanyao adds 1 han to both, so chiitoitsu = 3 han (chiitoitsu + tanyao),
-	// standard = 2 han (iipeikou + tanyao). Chiitoitsu should win.
+	// Seven pairs: tsumo, tanyao, chiitoitsu = 4 han. Four sequences: tsumo,
+	// tanyao, pinfu, ryanpeikou = 6 han.
 	h := hand.Hand{
 		Concealed: mustParse(t, "2m3m4m2m3m4m5p6p7p5p6p7p8s8s"),
 		Winning:   tile.Tile{ID: tile.M4},
@@ -73,26 +70,9 @@ func TestAnalyze_DecompositionSelectionPicksHigherScoring(t *testing.T) {
 	if r == nil {
 		t.Fatal("expected a winning result")
 	}
-	// Both forms produce results; the orchestrator picks the highest-scoring.
-	// Chiitoitsu's pinfu-tsumo equivalent: 25 fu × 2^(2+han). Standard pinfu-tsumo: 20 fu.
-	// We assert: the chosen form is whichever yields higher total points. We don't
-	// hard-code the form here — just sanity-check that han + tanyao + tsumo are
-	// counted (yaku list contains menzen tsumo and tanyao at minimum).
-	hasTsumo := false
-	hasTanyao := false
-	for _, m := range r.YakuMatches {
-		if m.Name == "Menzen tsumo" {
-			hasTsumo = true
-		}
-		if m.Name == "Tanyao" {
-			hasTanyao = true
-		}
-	}
-	if !hasTsumo {
-		t.Error("expected Menzen tsumo")
-	}
-	if !hasTanyao {
-		t.Error("expected Tanyao")
+	if r.Form != hand.FormStandard || r.Han != 6 || r.Fu != 20 {
+		t.Errorf("form %v, %d han %d fu, want the standard form with 6 han 20 fu",
+			r.Form, r.Han, r.Fu)
 	}
 }
 
@@ -137,5 +117,19 @@ func TestAnalyze_FourthKanTileCountsAsDora(t *testing.T) {
 	// One 5s in 4s5s6s and four in the kan.
 	if r.DoraHan != 5 {
 		t.Errorf("DoraHan = %d, want 5", r.DoraHan)
+	}
+}
+
+func TestAnalyze_YakumanBeatsACountedYakumanOfEqualValue(t *testing.T) {
+	tiles, err := tile.Parse("222333444666m88m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Analyze(hand.Hand{Concealed: tiles, Winning: tiles[13], IsTsumo: true}, Context{
+		SeatWind: tile.SouthWind, RoundWind: tile.EastWind, Riichi: true,
+		Dora: []tile.Tile{{ID: tile.M1}, {ID: tile.M3}, {ID: tile.M5}},
+	})
+	if r == nil || len(r.YakuMatches) != 1 || r.YakuMatches[0].Name != "Suuankou" {
+		t.Errorf("result = %+v, want Suuankou", r)
 	}
 }

@@ -58,6 +58,7 @@ type StateAwaitingDiscard struct {
 type StateAwaitingClaims struct {
 	Discard   tile.Tile
 	Discarder Seat
+	Riichi    bool // the discard declares riichi
 }
 
 // StateRoundOver — round terminated by agari (tsumo / ron) or ryuukyoku.
@@ -95,6 +96,8 @@ type OutcomeRon struct {
 	Tile   tile.Tile
 	Hand   hand.Hand
 	Result *calc.Result
+
+	Chankan bool // the tile was being added to a kan of the loser
 }
 
 // OutcomeTsumo — Winner won by tsumo on their drawn Tile.
@@ -132,7 +135,8 @@ type InputDiscard struct {
 // claims the just-drawn tile is the winning tile.
 type InputDeclareTsumo struct{}
 
-// InputResolveClaims — only valid in StateAwaitingClaims. Claims maps each
+// InputResolveClaims — only valid in StateAwaitingClaims and, for ron only, in
+// StateAwaitingChankan. Claims maps each
 // claiming seat to the kind of claim being attempted; nil or empty Claims
 // means no-one called and the next player draws.
 type InputResolveClaims struct {

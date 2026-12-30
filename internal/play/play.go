@@ -491,8 +491,11 @@ func (m Model) handleTsumo() Model {
 	}
 	if _, err := m.game.Step(game.InputDeclareTsumo{}); err != nil {
 		m.ackText = "tsumo: only after a draw"
-		if errors.Is(err, game.ErrYakulessWin) {
+		switch {
+		case errors.Is(err, game.ErrYakulessWin):
 			m.ackText = "no yaku — cannot win"
+		case errors.Is(err, game.ErrNotWinning):
+			m.ackText = "tsumo: not a winning hand"
 		}
 	}
 	return m
@@ -534,6 +537,8 @@ func (m Model) handleRiichiOrRon() Model {
 		return m.claim(game.Claim{Kind: game.ClaimRon})
 	case errors.Is(err, game.ErrYakulessWin):
 		m.ackText = "ron: no yaku"
+	case errors.Is(err, game.ErrNotWinning):
+		m.ackText = "ron: not a winning hand"
 	case errors.Is(err, game.ErrFuritenRon):
 		m.ackText = "ron: furiten"
 	}
@@ -880,6 +885,17 @@ func (m Model) widestFit(forms ...string) string {
 		}
 	}
 	return forms[len(forms)-1]
+}
+
+// screenWidth is the column budget of the parts that span the whole screen.
+// Falls back to the Default tier minimum (80) before any WindowSizeMsg has been
+// received so existing callers and tests render exactly as before.
+func (m Model) screenWidth() int {
+	if m.width <= 0 {
+		w, _ := tierMinSize(TierDefault, m.isASCII())
+		return w
+	}
+	return m.width
 }
 
 // doraIndicators lists every revealed indicator, since each kan adds one.

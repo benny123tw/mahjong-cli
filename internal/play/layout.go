@@ -1,5 +1,7 @@
 package play
 
+import "charm.land/lipgloss/v2"
+
 // Tier identifies one of four breakpoint-derived layout sizes for the play
 // screen. Higher tiers correspond to wider/taller terminals and unlock denser
 // pond rows and wider zones.
@@ -148,4 +150,21 @@ func tierMinSize(tier Tier, ascii bool) (w, h int) {
 		h = c.minHeightASCII
 	}
 	return w, h
+}
+
+// pack joins blocks into lines of at most width columns, with sep between the
+// blocks of a line. A block that is wider than that gets a line of its own.
+func pack(blocks []string, sep string, width int) []string {
+	var lines []string
+	for _, block := range blocks {
+		if last := len(lines) - 1; last >= 0 {
+			line := lipgloss.JoinHorizontal(lipgloss.Top, lines[last], sep, block)
+			if lipgloss.Width(line) <= width {
+				lines[last] = line
+				continue
+			}
+		}
+		lines = append(lines, block)
+	}
+	return lines
 }

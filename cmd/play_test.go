@@ -2,9 +2,14 @@ package cmd
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
 	"github.com/benny123tw/mahjong-cli/internal/game"
+	"github.com/benny123tw/mahjong-cli/internal/play"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
 )
 
@@ -83,5 +88,30 @@ func TestRandomSeedReturnsNonZeroInTypicalRuns(t *testing.T) {
 	// rand.Read failure and would not reproduce here.
 	if randomSeed() == 0 {
 		t.Skip("randomSeed returned 0 — possible rand.Read failure; not strictly an error")
+	}
+}
+
+func TestDemoEndShowsEveryYakuOnASmallTerminal(t *testing.T) {
+	for kind, want := range map[string][]string{
+		"tsumo":   {"Riichi 1", "Ippatsu 1", "Menzen tsumo 1", "Pinfu 1", "Tanyao 1"},
+		"chankan": {"Riichi 1", "Ippatsu 1", "Pinfu 1", "Tanyao 1", "Sanshoku doujun 2", "Chankan 1"},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			m := game.NewMatch(1)
+			if err := setupDemoEnd(m, kind); err != nil {
+				t.Fatal(err)
+			}
+			model, _ := play.NewWithMatch(play.UnicodeRenderer{}, m).
+				Update(tea.WindowSizeMsg{Width: 60, Height: 20})
+			screen := model.View().Content
+			for _, yaku := range want {
+				if !strings.Contains(screen, yaku) {
+					t.Errorf("no %q on the panel:\n%s", yaku, screen)
+				}
+			}
+			if w, h := lipgloss.Size(screen); w > 60 || h > 20 {
+				t.Errorf("the panel is %dx%d, want at most 60x20", w, h)
+			}
+		})
 	}
 }

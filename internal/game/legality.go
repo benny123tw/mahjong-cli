@@ -76,7 +76,7 @@ func (g *Game) tsumoWin(s Seat) (OutcomeTsumo, error) {
 	h.Winning = g.hands[s][len(g.hands[s])-1]
 	result := calc.Analyze(h, g.contextForWin(s, true))
 	if result == nil {
-		return OutcomeTsumo{}, ErrYakulessWin
+		return OutcomeTsumo{}, whyNoWin(h)
 	}
 	return OutcomeTsumo{Winner: s, Tile: h.Winning, Hand: h, Result: result}, nil
 }
@@ -99,12 +99,23 @@ func (g *Game) ronWin(s Seat) (OutcomeRon, error) {
 	h.Winning = t
 	result := calc.Analyze(h, g.contextForWin(s, false))
 	if result == nil {
-		return OutcomeRon{}, ErrYakulessWin
+		return OutcomeRon{}, whyNoWin(h)
 	}
 	if g.IsFuriten(s) {
 		return OutcomeRon{}, ErrFuritenRon
 	}
-	return OutcomeRon{Winner: s, Loser: from, Tile: t, Hand: h, Result: result}, nil
+	_, chankan := g.state.(StateAwaitingChankan)
+	return OutcomeRon{
+		Winner: s, Loser: from, Tile: t, Hand: h, Result: result, Chankan: chankan,
+	}, nil
+}
+
+// whyNoWin explains why a hand has no scoring result.
+func whyNoWin(h hand.Hand) error {
+	if hand.IsWinning(h) {
+		return ErrYakulessWin
+	}
+	return ErrNotWinning
 }
 
 // claimableTile returns the tile that other seats can ron and its owner.

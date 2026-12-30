@@ -3,7 +3,6 @@ package game
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"testing"
 
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
@@ -319,9 +318,9 @@ func TestScoresCarryIntoTheNextHand(t *testing.T) {
 }
 
 func TestRenchanDealsANewWall(t *testing.T) {
-	deals := func() (first, second []string) {
+	deals := func() (first, second string) {
 		m := NewMatch(42)
-		first = m.CurrentGame().EventLog()
+		first = fmt.Sprint(m.CurrentGame().wall.tiles)
 		if _, err := m.AdvanceFromOutcome(OutcomeRyuukyoku{
 			TenpaiPlayers: []Seat{SeatEast},
 		}); err != nil {
@@ -331,13 +330,13 @@ func TestRenchanDealsANewWall(t *testing.T) {
 		if m.HandIndex() != 0 || m.Honba() != 1 {
 			t.Fatalf("hand %d honba %d, want a renchan", m.HandIndex(), m.Honba())
 		}
-		return first, append(g.EventLog(), fmt.Sprint(g.Hand(SeatEast)))
+		return first, fmt.Sprint(g.wall.tiles)
 	}
 	first, second := deals()
-	if first[0] == second[0] {
-		t.Errorf("the repeated hand has the same deal: %s", first[0])
+	if first == second {
+		t.Error("the repeated hand has the same wall")
 	}
-	if _, again := deals(); !slices.Equal(second, again) {
+	if _, again := deals(); second != again {
 		t.Errorf("the same match seed gave two different second hands")
 	}
 }
