@@ -25,11 +25,11 @@ repo 裡現在沒有 ADR 檔案。決策都寫在 12 份 `design.md` 裡，所�
 
 12 份設計文件共有 72 個小節。大部分是檔案怎麼切、測試怎麼寫，讀程式就知道。只有難以反悔、不看說明會覺得奇怪、而且當時有取捨的決策才值得留下，共 11 篇。
 
-- [ ] 相依：PR 0 已合併
-- [ ] 建立下表的 11 個檔案。每篇一頁以內，用英文，和 repo 其他文件一致
-- [ ] 每篇的格式是 Status、Context、Decision、Consequences、Source
-- [ ] Source 寫原始 `design.md` 路徑，加上 tag `spectra-final`
-- [ ] 內容寫現在的程式行為。和原設計不同時，在 Context 說明原本怎麼決定、為什麼改
+- [x] 相依：PR 0 已合併
+- [x] 建立下表的 11 個檔案。每篇一頁以內，用英文，和 repo 其他文件一致
+- [x] 每篇的格式是 Status、Context、Decision、Consequences、Source
+- [x] Source 寫原始 `design.md` 路徑，加上 tag `spectra-final`
+- [x] 內容寫現在的程式行為。和原設計不同時，在 Context 說明原本怎麼決定、為什麼改
 
 | ADR | 決策 | 來源 | 和原設計的差異 |
 | --- | --- | --- | --- |
@@ -47,9 +47,9 @@ repo 裡現在沒有 ADR 檔案。決策都寫在 12 份 `design.md` 裡，所�
 
 驗證：
 
-- [ ] 單元：`go test ./...` 通過
-- [ ] 實際：每篇的 Decision 都對照程式碼，在 PR 說明裡列出對應的 `檔案:行號`
-- [ ] 效能：不適用，只有文件
+- [x] 單元：`go test ./...` 通過
+- [x] 實際：每篇的 Decision 都對照程式碼，在 PR 說明裡列出對應的 `檔案:行號`
+- [x] 效能：不適用，只有文件
 
 ## PR B：移除 Spectra
 
@@ -59,14 +59,14 @@ repo 裡現在沒有 ADR 檔案。決策都寫在 12 份 `design.md` 裡，所�
 - [ ] `.gitignore` 刪掉 `.spectra/` 和 `openspec/.vector-search.db*` 兩行
 - [ ] `README.md` 刪掉 spec-first 那句、目錄樹的 `openspec/`、開發章節的 `/spectra-*` 指令，改成指向 `docs/adr/`
 - [ ] `CLAUDE.md` 全部都是 Spectra 說明。改寫成測試與 lint 指令，加上 ADR 的位置
-- [ ] 修正引用規格的註解，共 8 處，在 6 個檔案：
+- [ ] 修正引用規格的註解，共 11 處，在 7 個檔案。行號以 `git grep` 為準：
 
   | 檔案 | 處理 |
   | --- | --- |
-  | `internal/play/layout.go` | 刪掉「要和 spec.md 同步」，表格以程式為準 |
   | `internal/play/pond.go`、`internal/play/endpanel.go` | 刪掉對規格的引用 |
   | `internal/game/turn.go` | 「規格的 yakuless 規則」改成「規則」 |
-  | `internal/play/play_test.go`（3 處）、`internal/riichi/tile/parse_test.go` | 刪掉對規格的引用 |
+  | `internal/game/wall.go`、`internal/riichi/hand/agari_test.go` | 刪掉對規格的引用 |
+  | `internal/play/play_test.go`（5 處）、`internal/riichi/tile/parse_test.go` | 刪掉對規格的引用 |
 
 - [ ] 刪除本計畫檔
 
