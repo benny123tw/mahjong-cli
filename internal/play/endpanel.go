@@ -36,6 +36,10 @@ const nonWinnerRowPrefix = "    "
 // supported outcome variant, or when there is no pending transition — the
 // caller falls back to its existing minimal rendering in those cases.
 func (m Model) renderEndPanel() string {
+	return m.fit(Model.drawEndPanel)
+}
+
+func (m Model) drawEndPanel() string {
 	if m.game == nil || m.pendingTransition == nil {
 		return ""
 	}
@@ -66,10 +70,8 @@ func (m Model) renderWinPanel(
 	result *calc.Result,
 ) string {
 	header := m.formatWinHeader(winner, loser, winTile)
-	rows := []string{statusStyle.Render(header), ""}
-	rows = append(rows, m.renderRevealRows(winner, loser, winTile, m.isChankan())...)
-	rows = append(rows, "")
-	rows = append(rows, labelStyle.Render(formatYakuList(result, m.screenWidth())))
+	hands := m.renderRevealRows(winner, loser, winTile, m.isChankan())
+	rows := []string{labelStyle.Render(formatYakuList(result, m.screenWidth()))}
 	if ura := m.game.UradoraIndicators(winner); len(ura) > 0 {
 		rows = append(rows, labelStyle.Render("Ura-dora: "+tileNames(ura)))
 	}
@@ -77,8 +79,12 @@ func (m Model) renderWinPanel(
 	rows = append(rows, labelStyle.Render(m.deltasRow(
 		m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
 	)))
-	rows = append(rows, "", liveKeyStyle.Render(endPanelFooter))
-	return strings.Join(rows, "\n")
+	return m.stack(
+		statusStyle.Render(header),
+		strings.Join(hands, "\n"),
+		strings.Join(rows, "\n"),
+		liveKeyStyle.Render(endPanelFooter),
+	)
 }
 
 // renderRyuukyokuPanel formats the four-row reveal + tenpai/noten labels
@@ -86,21 +92,22 @@ func (m Model) renderWinPanel(
 // `noten` tag based on whether the seat appears in TenpaiPlayers.
 func (m Model) renderRyuukyokuPanel(o game.OutcomeRyuukyoku) string {
 	tenpai := tenpaiSet(o.TenpaiPlayers)
-	rows := []string{statusStyle.Render("RYUUKYOKU"), ""}
+	hands := make([]string, 0, 4)
 	for s := range game.Seat(4) {
-		row := m.renderSeatRow(s, m.game.Hand(s), nil)
 		tag := "noten"
 		if tenpai[s] {
 			tag = "tenpai"
 		}
-		rows = append(rows, row+"  "+labelStyle.Render(tag))
+		hands = append(hands, m.renderSeatRow(s, m.game.Hand(s), nil, tag))
 	}
-	rows = append(rows, "")
-	rows = append(rows, labelStyle.Render(m.deltasRow(
-		m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
-	)))
-	rows = append(rows, "", liveKeyStyle.Render(endPanelFooter))
-	return strings.Join(rows, "\n")
+	return m.stack(
+		statusStyle.Render("RYUUKYOKU"),
+		strings.Join(hands, "\n"),
+		labelStyle.Render(m.deltasRow(
+			m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
+		)),
+		liveKeyStyle.Render(endPanelFooter),
+	)
 }
 
 func tenpaiSet(seats []game.Seat) [4]bool {
@@ -158,7 +165,7 @@ func (m Model) renderRevealRows(
 			if loser != nil {
 				tiles = append(tiles, winTile)
 			}
-			rows = append(rows, m.renderSeatRow(s, tiles, &winTile))
+			rows = append(rows, m.renderSeatRow(s, tiles, &winTile, ""))
 			continue
 		}
 		if chankan && s == *loser {
@@ -166,25 +173,40 @@ func (m Model) renderRevealRows(
 				tiles = slices.Delete(tiles, i, i+1)
 			}
 		}
-		rows = append(rows, m.renderSeatRow(s, tiles, nil))
+		rows = append(rows, m.renderSeatRow(s, tiles, nil, ""))
 	}
 	return rows
 }
 
 // renderSeatRow renders one row of the reveal panel: label, face-up hand, and
-// open melds. winTile is nil unless the seat won. It marks the row and
-// highlights that tile.
-func (m Model) renderSeatRow(s game.Seat, tiles []tile.Tile, winTile *tile.Tile) string {
-	prefix, label := nonWinnerRowPrefix, seatLabel(s)
+// open melds, then the tag, if any. winTile is nil unless the seat won. It marks
+// the row and highlights that tile.
+//
+// A boxed hand of 14 tiles leaves 8 of 64 columns, so the tight form puts the
+// label and the tag under each other, beside the three rows of the boxes.
+func (m Model) renderSeatRow(
+	s game.Seat,
+	tiles []tile.Tile,
+	winTile *tile.Tile,
+	tag string,
+) string {
+	prefix, style := nonWinnerRowPrefix, lipgloss.NewStyle()
 	if winTile != nil {
-		bold := lipgloss.NewStyle().Bold(true)
-		prefix, label = bold.Render(winnerRowPrefix), bold.Render(label)
+		prefix, style = winnerRowPrefix, style.Bold(true)
 	}
-	parts := []string{prefix + label, "  ", m.renderSeatHand(tiles, winTile)}
-	if melds := m.renderOpenMeldsForSeat(s); melds != "" {
-		parts = append(parts, "  ", melds)
+	var label string
+	if m.tight && m.renderer.Lines() > 1 {
+		label = style.Width(len("tenpai ")).Render(prefix + "\n" + seatLabel(s) + "\n" + tag)
+		tag = ""
+	} else {
+		label = style.Render(prefix) + style.Render(seatLabel(s)) + "  "
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, parts...)
+	if tag != "" {
+		tag = "  " + labelStyle.Render(tag)
+	}
+	room := m.screenWidth() - lipgloss.Width(label) - lipgloss.Width(tag)
+	hand := m.addMelds(s, m.renderSeatHand(tiles, winTile), "  ", room)
+	return lipgloss.JoinHorizontal(lipgloss.Top, label, hand, tag)
 }
 
 // renderSeatHand renders the tiles face-up, sorted by ID. It highlights one

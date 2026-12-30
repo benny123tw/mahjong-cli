@@ -32,11 +32,11 @@ func pondRendererFor(r Renderer) pondTileRenderer {
 
 // renderPondZone formats a per-seat discard zone: up to pondMaxVisibleTiles
 // most-recent discards in `tilesPerRow`-wide sub-rows. Older discards scroll
-// off the top with a `+N earlier` indicator. Returns empty when discards is
-// empty.
+// off the top with a `+N earlier` indicator, which goes in front of the tiles
+// when they all share one row. Returns empty when discards is empty.
 //
-// `tilesPerRow` is supplied by the caller from `pondTilesPerRow(tier)` so
-// pond density scales with the active layout tier.
+// The caller derives `tilesPerRow` from the layout tier, so that pond density
+// scales with it.
 func renderPondZone(discards []tile.Tile, r Renderer, tilesPerRow int) string {
 	pr := pondRendererFor(r)
 
@@ -63,8 +63,8 @@ func renderPondZone(discards []tile.Tile, r Renderer, tilesPerRow int) string {
 		lines = append(lines, strings.Join(cells, ""))
 	}
 
-	if len(lines) == 0 {
-		return ""
+	if tilesPerRow >= pondMaxVisibleTiles {
+		return strings.Join(lines, " ")
 	}
 	return strings.Join(lines, "\n")
 }

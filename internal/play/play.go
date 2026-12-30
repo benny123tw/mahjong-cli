@@ -71,6 +71,12 @@ type Model struct {
 
 	// ackText is the feedback on the last key press, shown in the footer.
 	ackText string
+
+	// tight is set only while fit draws a screen that is too large for the
+	// terminal. North's and South's ponds then take one row each, ASCII melds
+	// lose their boxes, the labels beside boxed hands are stacked, and empty
+	// rows are dropped as needed.
+	tight bool
 }
 
 // New constructs a Model with the chosen renderer in fixture mode (no game
@@ -832,20 +838,16 @@ var (
 )
 
 func (m Model) renderLayout() string {
-	parts := []string{
-		m.renderStatus(),
-		"",
-		m.renderToimenRow(),
-		"",
-		m.renderMidRow(),
-		"",
-		m.renderPlayerPond(),
-		"",
-		m.renderHand(),
-		"",
-		m.renderFooter(),
-	}
-	return strings.Join(parts, "\n")
+	return m.fit(func(m Model) string {
+		return m.stack(
+			m.renderStatus(),
+			m.renderToimenRow(),
+			m.renderMidRow(),
+			m.renderPlayerPond(),
+			m.renderHand(),
+			m.renderFooter(),
+		)
+	})
 }
 
 func (m Model) renderStatus() string {
@@ -888,8 +890,7 @@ func (m Model) widestFit(forms ...string) string {
 }
 
 // screenWidth is the column budget of the parts that span the whole screen.
-// Falls back to the Default tier minimum (80) before any WindowSizeMsg has been
-// received so existing callers and tests render exactly as before.
+// Before the first WindowSizeMsg, it is the minimum width of the Default tier.
 func (m Model) screenWidth() int {
 	if m.width <= 0 {
 		w, _ := tierMinSize(TierDefault, m.isASCII())
@@ -920,9 +921,9 @@ func (m Model) renderToimenRow() string {
 		score = m.match.Scores()[game.SeatNorth]
 	}
 	label := m.seatHeading(game.SeatNorth, fmt.Sprintf("        Toimen — North · %d", score))
-	melds := m.renderOpponentMelds(game.SeatNorth, m.toimenZoneWidth())
+	melds := m.renderOpponentMelds(game.SeatNorth, m.screenWidth())
 	row := m.renderBackRow(13)
-	pond := renderPondZone(m.Pond(game.SeatNorth), m.renderer, pondTilesPerRow(m.tier()))
+	pond := renderPondZone(m.Pond(game.SeatNorth), m.renderer, m.widePondTilesPerRow())
 	parts := []string{label}
 	if melds != "" {
 		parts = append(parts, melds)
@@ -948,29 +949,29 @@ func (m Model) renderMidRow() string {
 	shimo := m.renderShimochaColumn()
 	centre := m.renderCentreInfo()
 
-	kamiW, centreW, shimoW := zoneWidths(m.tier())
+	kamiW, _, shimoW := m.zones()
 	kamiStyled := lipgloss.NewStyle().Width(kamiW).Render(kami)
-	centreStyled := lipgloss.NewStyle().Width(centreW).Render(centre)
 	shimoStyled := lipgloss.NewStyle().Width(shimoW).Render(shimo)
-	return lipgloss.JoinHorizontal(lipgloss.Top, kamiStyled, centreStyled, shimoStyled)
+	return lipgloss.JoinHorizontal(lipgloss.Top, kamiStyled, centre, shimoStyled)
 }
 
-// toimenZoneWidth is the column budget for the Toimen meld block. Toimen
-// spans horizontally across the top of the layout, so its budget is the
-// terminal width — not a fixed per-tier number. Falls back to the Default
-// tier minimum (80) before any WindowSizeMsg has been received so existing
-// callers and tests render exactly as before.
-func (m Model) toimenZoneWidth() int {
-	if m.width <= 0 {
-		w, _ := tierMinSize(TierDefault, m.isASCII())
-		return w
+// zones returns the column budgets of the middle row at the current size.
+func (m Model) zones() (kami, centre, shimo int) {
+	return zoneWidths(m.tier(), m.isASCII())
+}
+
+// widePondTilesPerRow is the row length of North's and South's ponds. They have
+// the full width of the screen, so in the tight form one row holds them.
+func (m Model) widePondTilesPerRow() int {
+	if m.tight {
+		return pondMaxVisibleTiles
 	}
-	return m.width
+	return pondTilesPerRow(m.tier())
 }
 
 func (m Model) renderKamichaColumn() string {
 	label := m.seatHeading(game.SeatEast, "Kamicha · East"+m.scoreSuffix(game.SeatEast))
-	kamiW, _, _ := zoneWidths(m.tier())
+	kamiW, _, _ := m.zones()
 	melds := m.renderOpponentMelds(game.SeatEast, kamiW)
 	pond := renderPondZone(m.Pond(game.SeatEast), m.renderer, pondTilesPerRow(m.tier()))
 	parts := []string{label}
@@ -985,7 +986,7 @@ func (m Model) renderKamichaColumn() string {
 
 func (m Model) renderShimochaColumn() string {
 	label := m.seatHeading(game.SeatWest, "Shimocha · West"+m.scoreSuffix(game.SeatWest))
-	_, _, shimoW := zoneWidths(m.tier())
+	_, _, shimoW := m.zones()
 	melds := m.renderOpponentMelds(game.SeatWest, shimoW)
 	pond := renderPondZone(m.Pond(game.SeatWest), m.renderer, pondTilesPerRow(m.tier()))
 	parts := []string{label}
@@ -1011,15 +1012,28 @@ func (m Model) renderCentreInfo() string {
 		honba = m.match.Honba()
 		humanScore = m.match.Scores()[HumanSeat]
 	}
-	info := labelStyle.Render(fmt.Sprintf(
-		"     Round: %s\n     Honba:  %d\n     Wall:   %d\n     Dora:   %s",
-		handLabel,
-		honba,
-		wall,
-		m.doraIndicators(),
-	))
-	you := m.seatHeading(HumanSeat, fmt.Sprintf("     You:    South · %d", humanScore))
-	return info + "\n" + you
+	_, centreW, _ := m.zones()
+	format := "Round: %s\nHonba:  %d\nWall:   %d\nDora:   %s\nYou:    South · %d"
+	longest := lipgloss.Width("You:    South · 25000 [RIICHI]")
+	if centreW < longest {
+		format = "Round %s\nHonba %d\nWall %d\nDora %s\nYou\nSouth · %d"
+		longest = lipgloss.Width("Round South 1")
+	}
+	lines := strings.Split(
+		fmt.Sprintf(format, handLabel, honba, wall, m.doraIndicators(), humanScore), "\n",
+	)
+	for i, line := range lines {
+		if strings.HasPrefix(line, "You") {
+			lines[i] = m.seatHeading(HumanSeat, line)
+		} else {
+			lines[i] = labelStyle.Render(line)
+		}
+	}
+	return lipgloss.NewStyle().
+		Width(centreW).
+		PaddingLeft(max(0, min(5, centreW-longest-1))).
+		PaddingRight(1).
+		Render(strings.Join(lines, "\n"))
 }
 
 // seatHeading renders the label of a seat, with a marker after riichi. In a
@@ -1043,7 +1057,7 @@ func (m Model) badge(text string) string {
 
 func (m Model) renderPlayerPond() string {
 	label := labelStyle.Render("Your discards:")
-	pond := renderPondZone(m.Pond(HumanSeat), m.renderer, pondTilesPerRow(m.tier()))
+	pond := renderPondZone(m.Pond(HumanSeat), m.renderer, m.widePondTilesPerRow())
 	if pond == "" {
 		return label
 	}
@@ -1067,56 +1081,53 @@ func (m Model) renderHand() string {
 		cells = append(cells, tileBlock)
 	}
 	concealed := lipgloss.JoinHorizontal(lipgloss.Top, cells...)
-	melds := m.renderOpenMeldsForSeat(HumanSeat)
-	if melds == "" {
-		return concealed
-	}
-	// Layout: 2-tile-width gap between concealed and melds. When the combined
-	// width exceeds the active tier's width budget, stack melds onto a second
-	// line below the concealed row. Higher tiers (Expanded, Max) keep them
-	// inline because the wider budget accommodates the joined block.
-	gap := m.handGap() + m.handGap()
-	combined := lipgloss.JoinHorizontal(lipgloss.Top, concealed, gap, melds)
 	tierW, _ := tierMinSize(m.tier(), m.isASCII())
-	if lipgloss.Width(combined) > tierW {
-		return lipgloss.JoinVertical(lipgloss.Top, concealed, melds)
-	}
-	return combined
+	return m.addMelds(HumanSeat, concealed, m.handGap()+m.handGap(), tierW)
 }
 
-// renderOpenMeldsForSeat renders `seat`'s called melds (pon, chi, ankan,
-// minkan, shouminkan) as a horizontally-joined block. The seat-source
-// marker ([E]/[S]/[W]/[N]) is attached immediately to the LEFT of the
-// called tile — the tile most recently grabbed for that meld — so the
-// reader can see which physical tile came from another seat. Ankan has
-// no called tile, so [A] is rendered as a meld-level prefix. Returns ""
-// when the seat has no open melds.
-//
-// Generalized from the original `renderOpenMelds()` (HumanSeat-only) to
-// support the end-of-hand reveal panel where every seat's melds render.
-func (m Model) renderOpenMeldsForSeat(seat game.Seat) string {
+// addMelds puts the open melds of a seat to the right of its hand, or below it
+// when that is wider than width. Next to a boxed hand, melds without boxes can
+// use all three rows.
+func (m Model) addMelds(seat game.Seat, hand, gap string, width int) string {
+	melds := m.renderMelds(seat)
+	if len(melds) == 0 {
+		return hand
+	}
+	room := width - lipgloss.Width(hand) - lipgloss.Width(gap)
+	beside := lipgloss.JoinVertical(lipgloss.Left, pack(melds, m.handGap(), room)...)
+	if lipgloss.Width(beside) <= room && lipgloss.Height(beside) <= lipgloss.Height(hand) {
+		return lipgloss.JoinHorizontal(lipgloss.Top, hand, gap, beside)
+	}
+	below := pack(melds, m.handGap(), width)
+	return lipgloss.JoinVertical(lipgloss.Left, append([]string{hand}, below...)...)
+}
+
+// renderMelds renders each called meld (pon, chi, ankan, minkan, shouminkan) of
+// a seat. The seat-source marker ([E]/[S]/[W]/[N]) is attached immediately to
+// the LEFT of the called tile — the tile most recently grabbed for that meld —
+// so the reader can see which physical tile came from another seat. Ankan has
+// no called tile, so [A] is rendered as a meld-level prefix.
+func (m Model) renderMelds(seat game.Seat) []string {
 	if m.game == nil {
-		return ""
+		return nil
 	}
 	melds := m.game.Melds(seat)
-	if len(melds) == 0 {
-		return ""
-	}
-	blocks := make([]string, 0, len(melds)*2)
+	blocks := make([]string, len(melds))
 	for i, meld := range melds {
-		if i > 0 {
-			blocks = append(blocks, m.handGap())
-		}
-		blocks = append(blocks, m.renderSingleMeld(meld))
+		blocks[i] = m.renderSingleMeld(meld)
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, blocks...)
+	return blocks
 }
 
 // renderSingleMeld renders one open meld as a horizontally-joined block:
 // seat-source marker attached to the called tile (or as a meld-level
-// prefix for ankan), then the meld's tiles. Used by both the multi-meld
-// joiner and the per-zone wrap/truncate logic in renderOpponentMelds.
+// prefix for ankan), then the meld's tiles. In the tight form, ASCII tiles have
+// the one-row form of the ponds.
 func (m Model) renderSingleMeld(meld game.Meld) string {
+	var renderer pondTileRenderer = m.renderer
+	if m.tight {
+		renderer = pondRendererFor(m.renderer)
+	}
 	marker := openMeldMarker(meld)
 	calledIdx := calledTileIndex(meld)
 	parts := make([]string, 0, len(meld.Tiles)+2)
@@ -1127,90 +1138,31 @@ func (m Model) renderSingleMeld(meld game.Meld) string {
 		if j == calledIdx {
 			parts = append(parts, lipgloss.NewStyle().Render(marker))
 		}
-		tileLines := m.renderer.Tile(t)
-		parts = append(parts, strings.Join(tileLines, "\n"))
+		parts = append(parts, strings.Join(renderer.Tile(t), "\n"))
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, parts...)
 }
 
 // renderOpponentMelds renders an opponent seat's open melds inside a
-// fixed-width zone. Layout cascade:
-//
-//  1. Empty meld list → "".
-//  2. Single-line block fits in zoneWidth → return it as-is.
-//  3. Block exceeds zoneWidth → wrap by greedily packing melds onto
-//     up to 2 lines.
-//  4. Even 2 lines do not fit all melds → truncate at the first N
-//     melds that fit, then append `+K more` on a 3rd line.
+// fixed-width zone, on up to 2 lines. Melds that do not fit there are counted in
+// a `+K more` line. Returns "" when the seat has no open melds.
 //
 // Used by the four-quadrant per-opponent zone renderers (Kamicha,
 // Toimen, Shimocha) so live play surfaces what each bot has called.
 func (m Model) renderOpponentMelds(seat game.Seat, zoneWidth int) string {
-	if m.game == nil {
-		return ""
-	}
-	melds := m.game.Melds(seat)
-	if len(melds) == 0 {
-		return ""
-	}
-	full := m.renderOpenMeldsForSeat(seat)
-	if lipgloss.Width(full) <= zoneWidth {
-		return full
-	}
-	// Greedy fit: pack melds left-to-right onto up to 2 lines, each
-	// line bounded by zoneWidth. Inter-meld gap matches handGap() to
-	// stay consistent with the single-line meld block.
-	gap := m.handGap()
-	gapWidth := lipgloss.Width(gap)
 	const maxLines = 2
-	lines := make([][]string, 0, maxLines)
-	current := []string{}
-	currentWidth := 0
-	consumed := 0
-	for _, meld := range melds {
-		block := m.renderSingleMeld(meld)
-		w := lipgloss.Width(block)
-		need := w
-		if len(current) > 0 {
-			need += gapWidth
-		}
-		if currentWidth+need <= zoneWidth {
-			if len(current) > 0 {
-				current = append(current, gap)
-			}
-			current = append(current, block)
-			currentWidth += need
-			consumed++
+	melds := m.renderMelds(seat)
+	for n := len(melds); n > 0; n-- {
+		lines := pack(melds[:n], m.handGap(), zoneWidth)
+		if len(lines) > maxLines {
 			continue
 		}
-		// Current line is full. Start a new line if budget allows.
-		if len(current) > 0 {
-			lines = append(lines, current)
-			current = nil
+		if hidden := len(melds) - n; hidden > 0 {
+			lines = append(lines, labelStyle.Render(fmt.Sprintf("+%d more", hidden)))
 		}
-		if len(lines) >= maxLines {
-			break
-		}
-		// Single-meld line: even if it overflows zoneWidth alone, place
-		// it on its own line (better than dropping). zoneWidth = 20 fits
-		// any 3-tile pon (~10 cols) and any 4-tile kan (~16 cols) under
-		// Unicode, so this branch is the typical wrap path.
-		current = []string{block}
-		currentWidth = w
-		consumed++
+		return lipgloss.JoinVertical(lipgloss.Left, lines...)
 	}
-	if len(current) > 0 && len(lines) < maxLines {
-		lines = append(lines, current)
-	}
-	rendered := make([]string, 0, len(lines)+1)
-	for _, lineParts := range lines {
-		rendered = append(rendered, lipgloss.JoinHorizontal(lipgloss.Top, lineParts...))
-	}
-	if remaining := len(melds) - consumed; remaining > 0 {
-		rendered = append(rendered,
-			labelStyle.Render(fmt.Sprintf("+%d more", remaining)))
-	}
-	return lipgloss.JoinVertical(lipgloss.Top, rendered...)
+	return ""
 }
 
 // openMeldMarker returns the bracketed seat-source marker for an open meld.
@@ -1275,19 +1227,10 @@ func (m Model) drawnTileIndex() int {
 	return len(m.game.Hand(HumanSeat)) - 1
 }
 
-// handGap returns a lipgloss block of Width()×Lines() whitespace, used as
-// the visual separator between the sorted main hand and the drawn tile.
+// handGap returns a gap of one tile, the separator between the sorted main hand
+// and the drawn tile and between melds.
 func (m Model) handGap() string {
-	width, lines := m.renderer.Width(), m.renderer.Lines()
-	row := strings.Repeat(" ", width)
-	if lines <= 1 {
-		return row
-	}
-	rows := make([]string, lines)
-	for i := range rows {
-		rows[i] = row
-	}
-	return strings.Join(rows, "\n")
+	return strings.Repeat(" ", m.renderer.Width())
 }
 
 func (m Model) renderFooter() string {
