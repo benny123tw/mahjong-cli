@@ -24,9 +24,8 @@ var (
 	defaultTierWidth, _        = tierMinSize(TierDefault, false)
 )
 
-// TestWindowSizeMsgUpdatesModelAndSelectsTier matches the example table in
-// the play-screen spec ("Window Size Captured On Model"): every dimension
-// case must capture width/height onto the Model AND yield the expected tier
+// TestWindowSizeMsgUpdatesModelAndSelectsTier asserts that every dimension
+// case captures width/height onto the Model AND yields the expected tier
 // selection from `tierFor`. The 120×24 case is load-bearing — it asserts the
 // height-clamp rule (a wide-but-short terminal renders at Default, not Max).
 func TestWindowSizeMsgUpdatesModelAndSelectsTier(t *testing.T) {
@@ -174,10 +173,10 @@ func TestSpaceInCallWindowRecordsPass(t *testing.T) {
 	}
 }
 
-// TestRenderHandInsertsGapBeforeDrawnTile confirms the Play Screen Layout
-// drawn-tile separator: in AwaitingDiscard{Human} with 14 tiles, the rendered
-// hand shows the leftmost 13 densely concatenated, then a one-tile-slot gap
-// of horizontal whitespace, then the 14th tile.
+// TestRenderHandInsertsGapBeforeDrawnTile confirms the drawn-tile separator.
+// In AwaitingDiscard{Human} with 14 tiles, the rendered hand shows the
+// leftmost 13 densely concatenated, then a one-tile-slot gap of horizontal
+// whitespace, then the 14th tile.
 func TestRenderHandInsertsGapBeforeDrawnTile(t *testing.T) {
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, []tile.Tile{
@@ -1439,8 +1438,7 @@ func TestRenderOpenMeldsAnkanKeepsMarkerAsPrefix(t *testing.T) {
 
 // TestEndPanelRonRevealsHandsAndYakuBreakdown verifies that on a ron
 // outcome the end-of-hand panel reveals all four seats' hands plus the
-// yaku, totals, and deltas — per the End-of-Hand Acknowledgement
-// requirement (the enriched reveal panel).
+// yaku, totals, and deltas.
 func TestEndPanelRonRevealsHandsAndYakuBreakdown(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
@@ -1581,9 +1579,9 @@ func TestEndPanelRonRevealsHandsAndYakuBreakdown(t *testing.T) {
 	}
 }
 
-// TestEndPanelRonWinningTileIsHighlighted asserts the winning tile in
-// the winner's hand row is bold (ANSI \x1b[1m) and that the winner's row
-// begins with "[W] ". Per the End-of-Hand Acknowledgement requirement.
+// TestEndPanelRonWinningTileIsHighlighted asserts the winning tile in the
+// winner's hand row is bold (ANSI \x1b[1m) and that the winner's row begins
+// with "[W] ".
 func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
@@ -1685,10 +1683,9 @@ func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
 	}
 }
 
-// TestEndPanelFooterReplacesActionFooter asserts the panel-active footer
-// is "[Any key — Continue]" and that the normal action-footer keys
-// ("Move", "Discard", "Riichi", etc.) are absent. Per the End-of-Hand
-// Acknowledgement requirement.
+// TestEndPanelFooterReplacesActionFooter asserts the panel-active footer is
+// "[Any key — Continue]" and that the normal action-footer keys ("Move",
+// "Discard", "Riichi", etc.) are absent.
 func TestEndPanelFooterReplacesActionFooter(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
@@ -1714,9 +1711,8 @@ func TestEndPanelFooterReplacesActionFooter(t *testing.T) {
 	}
 }
 
-// TestEndPanelRyuukyokuLabelsAndPayments parameterized over all 5 cases
-// from the ryuukyoku-payment example table (0/4, 1/3, 2/2, 3/1, 4/0).
-// Per the End-of-Hand Acknowledgement requirement.
+// TestEndPanelRyuukyokuLabelsAndPayments covers all 5 splits of tenpai and
+// noten seats (0/4, 1/3, 2/2, 3/1, 4/0).
 func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -1727,7 +1723,7 @@ func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 		{
 			name:   "0 tenpai (0/4)",
 			tenpai: []game.Seat{},
-			// Per spec: 0 tenpai → all deltas 0.
+			// 0 tenpai → all deltas 0.
 			expectations: [4]string{"noten", "noten", "noten", "noten"},
 		},
 		{
@@ -1751,7 +1747,7 @@ func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 		{
 			name:   "4 tenpai (4/0)",
 			tenpai: []game.Seat{game.SeatEast, game.SeatSouth, game.SeatWest, game.SeatNorth},
-			// Per spec: 4 tenpai → all deltas 0.
+			// 4 tenpai → all deltas 0.
 			expectations: [4]string{"tenpai", "tenpai", "tenpai", "tenpai"},
 		},
 	}
@@ -1814,10 +1810,9 @@ func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 	}
 }
 
-// TestEndPanelTsumoRevealsHandsAndYakuBreakdown asserts the tsumo
-// outcome surfaces the same reveal + yaku/han/fu/deltas content as ron,
-// with a TSUMO header (no "from <seat>" clause). Per the End-of-Hand
-// Acknowledgement requirement.
+// TestEndPanelTsumoRevealsHandsAndYakuBreakdown asserts the tsumo outcome
+// surfaces the same reveal + yaku/han/fu/deltas content as ron, with a TSUMO
+// header (no "from <seat>" clause).
 func TestEndPanelTsumoRevealsHandsAndYakuBreakdown(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
@@ -2124,10 +2119,8 @@ func TestEndPanelMaxTierFitsFourteenTileHandsWithMelds(t *testing.T) {
 }
 
 // TestOpponentZonesUnchangedWithZeroMelds asserts that when no opponent
-// has any open melds, the per-zone rendering is structurally identical
-// to the pre-change output: label, optional pond, no extra blank line
-// where the meld block would have gone. Per the Play Screen Layout
-// zero-meld scenario.
+// has any open melds, each zone has only its label and an optional pond,
+// with no blank line in place of the melds.
 func TestOpponentZonesUnchangedWithZeroMelds(t *testing.T) {
 	m := game.NewMatch(7)
 	model := NewWithMatch(UnicodeRenderer{}, m)
@@ -2154,11 +2147,10 @@ func TestOpponentZonesUnchangedWithZeroMelds(t *testing.T) {
 	}
 }
 
-// TestOpponentZonesIncludeMelds verifies that each opponent's zone in
-// the four-quadrant layout shows that seat's open melds between the
-// seat label and the seat's other content (back-row for Toimen,
-// discard pond for Kamicha and Shimocha). Per the Play Screen Layout
-// requirement (opponent-zone rendering).
+// TestOpponentZonesIncludeMelds verifies that each opponent's zone in the
+// four-quadrant layout shows that seat's open melds between the seat label
+// and the seat's other content (back-row for Toimen, discard pond for
+// Kamicha and Shimocha).
 func TestOpponentZonesIncludeMelds(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -2218,12 +2210,9 @@ func TestOpponentZonesIncludeMelds(t *testing.T) {
 	}
 }
 
-// TestRenderOpponentMeldsZeroMeldCase asserts that a seat with no open
-// melds produces an empty string, so the four-quadrant layout stays
-// byte-identical to the pre-change rendering. Per the Play Screen Layout
-// requirement (zero-meld scenario).
-// TestHumanKanLegalAcrossStates parameterized over the 5 cases in the
-// K-liveness example table from the Keybinding Map requirement.
+// TestHumanKanLegalAcrossStates asserts that K is live for an ankan or a
+// shouminkan, and not after riichi, without four of a kind, or outside the
+// human's own turn.
 func TestHumanKanLegalAcrossStates(t *testing.T) {
 	makeFiller := func() []tile.Tile {
 		return []tile.Tile{
@@ -2333,8 +2322,7 @@ func TestHumanKanLegalAcrossStates(t *testing.T) {
 
 // TestActionFooterKLiveWhenAnkanEligible asserts that the action footer
 // styles `K Kan` with `liveKeyStyle` when the human has 4-of-a-kind in
-// AwaitingDiscard{Human} with no riichi. Per the K-live action-footer
-// scenario in the Keybinding Map requirement.
+// AwaitingDiscard{Human} with no riichi.
 func TestActionFooterKLiveWhenAnkanEligible(t *testing.T) {
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, []tile.Tile{
@@ -2368,9 +2356,8 @@ func TestActionFooterKLiveWhenAnkanEligible(t *testing.T) {
 }
 
 // TestActionFooterKGreyedWhenIneligible asserts that the action footer
-// styles `K Kan` with `greyedKeyStyle` when the human has neither ankan
-// nor shouminkan eligibility in AwaitingDiscard{Human}. Per the K-greyed
-// scenario in the Keybinding Map requirement.
+// styles `K Kan` with `greyedKeyStyle` when the human has neither ankan nor
+// shouminkan eligibility in AwaitingDiscard{Human}.
 func TestActionFooterKGreyedWhenIneligible(t *testing.T) {
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, []tile.Tile{
@@ -2407,10 +2394,9 @@ func TestActionFooterKGreyedWhenIneligible(t *testing.T) {
 	}
 }
 
-// TestHandleKanDeclaresAnkan asserts that pressing K with a 4-of-a-kind
-// in hand during AwaitingDiscard{Human} fires the ankan input and the
-// engine transitions out of the original state. Per the K-declares-ankan
-// scenario in the Keybinding Map requirement.
+// TestHandleKanDeclaresAnkan asserts that pressing K with a 4-of-a-kind in
+// hand during AwaitingDiscard{Human} fires the ankan input and the engine
+// transitions out of the original state.
 func TestHandleKanDeclaresAnkan(t *testing.T) {
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, []tile.Tile{
@@ -2444,9 +2430,8 @@ func TestHandleKanDeclaresAnkan(t *testing.T) {
 }
 
 // TestHandleKanDeclaresShouminkan asserts that pressing K with an existing
-// open MeldPon plus the 4th matching tile in hand fires the shouminkan
-// input and the engine moves to AwaitingChankan{Declarer: Human, UpgradeTile}.
-// Per the K-declares-shouminkan scenario in the Keybinding Map requirement.
+// open MeldPon plus the 4th matching tile in hand fires the shouminkan input
+// and the engine moves to AwaitingChankan{Declarer: Human, UpgradeTile}.
 func TestHandleKanDeclaresShouminkan(t *testing.T) {
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, []tile.Tile{
@@ -2492,7 +2477,6 @@ func TestHandleKanDeclaresShouminkan(t *testing.T) {
 // TestHandleKanDeclaresMinkan asserts that pressing K from AwaitingClaims
 // when the human has 3 matching tiles submits the minkan claim, the engine
 // leaves AwaitingClaims, and the human gains a MeldKan with KanMinkan.
-// Per the K-submits-minkan scenario in the Keybinding Map requirement.
 func TestHandleKanDeclaresMinkan(t *testing.T) {
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, []tile.Tile{
@@ -2529,7 +2513,6 @@ func TestHandleKanDeclaresMinkan(t *testing.T) {
 
 // TestHandleKanGreyedDuringRiichi asserts that pressing K while the human
 // has declared riichi surfaces a footer note and leaves state untouched.
-// Per the K-greyed-during-riichi scenario in the Keybinding Map requirement.
 func TestHandleKanGreyedDuringRiichi(t *testing.T) {
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, []tile.Tile{
@@ -2566,6 +2549,8 @@ func TestHandleKanGreyedDuringRiichi(t *testing.T) {
 	}
 }
 
+// TestRenderOpponentMeldsZeroMeldCase asserts that a seat with no open melds
+// produces an empty string, so the layout stays the same without melds.
 func TestRenderOpponentMeldsZeroMeldCase(t *testing.T) {
 	g := game.New(7)
 	m := NewWithGame(UnicodeRenderer{}, g)
@@ -2579,9 +2564,8 @@ func TestRenderOpponentMeldsZeroMeldCase(t *testing.T) {
 }
 
 // TestRenderOpponentMeldsFitsOnOneLine asserts that a seat with one pon
-// returns a single-line block whose width fits within the zone budget
-// and contains the expected glyph + seat-source marker. Per the
-// one-line scenario in the Play Screen Layout requirement.
+// returns a single-line block whose width fits within the zone budget and
+// contains the expected glyph + seat-source marker.
 func TestRenderOpponentMeldsFitsOnOneLine(t *testing.T) {
 	g := game.New(7)
 	g.SetTestMeld(game.SeatEast, game.Meld{
@@ -2611,7 +2595,7 @@ func TestRenderOpponentMeldsFitsOnOneLine(t *testing.T) {
 
 // TestRenderOpponentMeldsWrapsWhenTooWide asserts that two melds whose
 // combined width exceeds the zone budget wrap to two lines (one meld
-// per line) within the zone budget. Per the wrap scenario.
+// per line) within the zone budget.
 func TestRenderOpponentMeldsWrapsWhenTooWide(t *testing.T) {
 	g := game.New(7)
 	g.SetTestMeld(game.SeatEast, game.Meld{
@@ -2641,7 +2625,7 @@ func TestRenderOpponentMeldsWrapsWhenTooWide(t *testing.T) {
 
 // TestRenderOpponentMeldsTruncatesWithKMore asserts that 4 ankans on a
 // 20-col zone overflow even the 2-line wrap and produce a `+K more`
-// suffix on a third line. Per the truncation scenario.
+// suffix on a third line.
 func TestRenderOpponentMeldsTruncatesWithKMore(t *testing.T) {
 	g := game.New(7)
 	for _, id := range []uint8{tile.EastWind, tile.SouthWind, tile.WestWind, tile.NorthWind} {

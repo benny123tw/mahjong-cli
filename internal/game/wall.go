@@ -24,7 +24,7 @@ const deadWallSize = 14
 
 // Wall is a 136-tile shuffled stack with explicit live and dead regions.
 // The PRNG is exposed via Rand() so the same seed drives both shuffle and bot
-// probabilistic decisions, satisfying the deterministic-shuffle requirement.
+// probabilistic decisions.
 type Wall struct {
 	tiles     []tile.Tile
 	drawIndex int

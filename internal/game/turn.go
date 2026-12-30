@@ -113,7 +113,7 @@ const (
 // to the wall constructor so the per-hand wall picks up red fives (or not)
 // in line with the match-level option.
 //
-//nolint:revive // GameOptions intentionally pairs with MatchOptions per the add-akadora design; "Options" alone is ambiguous at call sites that thread both through Match → Game.
+//nolint:revive // GameOptions intentionally pairs with MatchOptions; "Options" alone is ambiguous at call sites that thread both through Match → Game.
 type GameOptions struct {
 	Akadora bool
 }
@@ -288,8 +288,7 @@ var ErrIllegalDiscard = errors.New("game: illegal discard index")
 var ErrNotWinning = errors.New("game: not a winning hand")
 
 // ErrYakulessWin is returned when InputDeclareTsumo / InputDeclareRon would
-// award a winning shape with no yaku — the spec's "yakuless win is not
-// allowed" rule keeps the player in their current state.
+// award a winning shape with no yaku. The player stays in the current state.
 var ErrYakulessWin = errors.New("game: winning shape has no yaku")
 
 // ErrIllegalRiichi is wrapped by every error that rejects

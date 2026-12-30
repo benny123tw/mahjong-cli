@@ -184,6 +184,25 @@ func TestCalc_RejectsImpossibleIndicators(t *testing.T) {
 	}
 }
 
+func TestCalc_UradoraCountOnlyWithRiichi(t *testing.T) {
+	args := []string{"calc", "234m234p234s33z111p", "--uradora", "9p"}
+	for name, c := range map[string]struct {
+		args     []string
+		wantDora bool
+	}{
+		"without riichi": {args, false},
+		"with riichi":    {append(args, "--riichi"), true},
+	} {
+		stdout, _, err := runWithArgs(t, c.args)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := strings.Contains(stdout, "Dora (3)"); got != c.wantDora {
+			t.Errorf("%s: three dora shown = %v, want %v:\n%s", name, got, c.wantDora, stdout)
+		}
+	}
+}
+
 func TestCalc_ExplainsAWaitThatTheHandUsesUp(t *testing.T) {
 	stdout, _, err := runWithArgs(t, []string{"calc", "1111m234p567p789s"})
 	if err != nil {

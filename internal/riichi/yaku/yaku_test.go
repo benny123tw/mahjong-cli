@@ -500,7 +500,7 @@ func TestYaku_Sanankou(t *testing.T) {
 	t.Error("expected Sanankou")
 }
 
-// Spec example: shanpon-ron downgrades the winning triplet to "open" for
+// Shanpon-ron downgrades the winning triplet to "open" for
 // sanankou-counting. Hand has 3 triplets total (1m, 4m, 9m); winning 9m
 // completes the 9m triplet via shanpon. On ron only 2 concealed triplets
 // remain, suppressing sanankou. On tsumo all 3 stay concealed.

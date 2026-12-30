@@ -10,8 +10,7 @@ import (
 // pondMaxVisibleTiles is the cap on visible discards per pond zone. Older
 // discards scroll off with a `+N earlier` indicator. The cap is fixed across
 // all layout tiers — pondTilesPerRow scales with the tier (see layout.go),
-// but the visible cap stays at 12 by design (per the play-screen spec's
-// pond-cap scenario).
+// but the visible cap stays at 12 by design.
 const pondMaxVisibleTiles = 12
 
 // pondTileRenderer is the subset of Renderer used for pond tiles. Unicode

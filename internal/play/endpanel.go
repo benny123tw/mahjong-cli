@@ -17,8 +17,7 @@ import (
 // endPanelFooter is the single-key terminator hint shown in place of the
 // action footer while the end-of-hand reveal panel is active. Pressing any
 // key advances to the next hand (or to the standings screen on hanchan-end
-// or tobi). Wrapped in spec-mandated brackets and em-dash for parity with
-// the End-of-Hand Acknowledgement requirement.
+// or tobi).
 const endPanelFooter = "[Any key — Continue]"
 
 // winnerRowPrefix marks the winning seat in the reveal panel. The prefix
