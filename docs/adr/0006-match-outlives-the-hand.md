@@ -23,7 +23,7 @@ We rejected one struct for the whole match, because it would have to reset most 
 ## Consequences
 
 - `SeatEast` is a place at the table, not a wind. Rules code must ask `Game.SeatWindFor` for the wind.
-- The screen still names the seats East, South, West, and North, so the names do not match the winds after the dealer changes.
+- The screen names the seats by their current wind, so the name of a player changes with the dealer. Screens that list all four players mark the human with `(you)`. The event log keeps the fixed names of the places.
 - Payouts can be tested without playing a hand.
 
 ## Source

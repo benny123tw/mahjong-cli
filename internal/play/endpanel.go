@@ -135,10 +135,10 @@ func (m Model) formatWinHeader(
 	if loser != nil {
 		return fmt.Sprintf(
 			"%s — %s wins on %s from %s",
-			kind, seatLabel(winner), tileStr, seatLabel(*loser),
+			kind, m.playerName(winner), tileStr, m.playerName(*loser),
 		)
 	}
-	return fmt.Sprintf("%s — %s wins on %s", kind, seatLabel(winner), tileStr)
+	return fmt.Sprintf("%s — %s wins on %s", kind, m.playerName(winner), tileStr)
 }
 
 // isChankan reports whether the hand ended with a ron on the tile of a kan.
@@ -195,10 +195,17 @@ func (m Model) renderSeatRow(
 	}
 	var label string
 	if m.tight && m.renderer.Lines() > 1 {
-		label = style.Width(len("tenpai ")).Render(prefix + "\n" + seatLabel(s) + "\n" + tag)
+		switch { // only a win has a prefix and only a draw has tags
+		case s != HumanSeat:
+		case tag == "":
+			tag = humanMark
+		default:
+			prefix = humanMark
+		}
+		label = style.Width(len("tenpai ")).Render(prefix + "\n" + m.windName(s) + "\n" + tag)
 		tag = ""
 	} else {
-		label = style.Render(prefix) + style.Render(seatLabel(s)) + "  "
+		label = style.Render(prefix) + style.Render(m.playerColumn(s)) + "  "
 	}
 	if tag != "" {
 		tag = "  " + labelStyle.Render(tag)

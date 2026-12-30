@@ -323,7 +323,7 @@ func TestEndPanelShowsEveryScoreOn80Columns(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"East -16000 (→9000)", "South +32000 (→57000)",
+		"East -16000 (→9000)", "South (you) +32000 (→57000)",
 		"West -8000 (→17000)", "North -8000 (→17000)",
 	} {
 		if !strings.Contains(screen, want) {
@@ -572,10 +572,10 @@ func TestWinPanelShowsTheUradoraOfTheWinner(t *testing.T) {
 			Tile:   g.Hand(game.SeatWest)[0],
 			Result: &calc.Result{Award: score.Compute(1, 30, false, true, false)},
 		}})
-		panel := NewWithMatch(UnicodeRenderer{}, gm).renderEndPanel()
-		if got := strings.Contains(panel, "Ura-dora"); got != want {
+		m := NewWithMatch(UnicodeRenderer{}, gm)
+		if got := strings.Contains(m.renderEndPanel(), "Ura-dora"); got != want {
 			t.Errorf("West wins, %s in riichi: ura-dora shown = %v, want %v",
-				seatLabel(riichi), got, want)
+				m.windName(riichi), got, want)
 		}
 	}
 }
@@ -619,7 +619,7 @@ func TestRiichiMarkerOnTheSeatLabel(t *testing.T) {
 				t.Errorf("%s: a marker without riichi:\n%s", name, plain)
 			}
 			for seat, zone := range zones {
-				t.Run(name+"/"+seatLabel(seat), func(t *testing.T) {
+				t.Run(name+"/"+before.windName(seat), func(t *testing.T) {
 					m, screen := show(t, seat)
 					if !strings.Contains(zone(m), size.marker) {
 						t.Errorf("the zone of the seat has no marker:\n%s", zone(m))

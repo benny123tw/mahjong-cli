@@ -42,7 +42,7 @@ var tiers = [4]tierConfig{
 		minHeight:      20,
 		minHeightASCII: 24,
 		tilesPerRow:    6,
-		kami:           23, // the longest seat label, "Shimocha · West · 25000"
+		kami:           23, // "Shimocha · West · 25000"; sideHeading shortens longer ones
 		centre:         16,
 		shimo:          23,
 	},

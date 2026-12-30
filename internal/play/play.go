@@ -73,9 +73,9 @@ type Model struct {
 	ackText string
 
 	// tight is set only while fit draws a screen that is too large for the
-	// terminal. North's and South's ponds then take one row each, ASCII melds
-	// lose their boxes, the labels beside boxed hands are stacked, and empty
-	// rows are dropped as needed.
+	// terminal. The human's and the toimen's ponds then take one row each,
+	// ASCII melds lose their boxes, the labels beside boxed hands are stacked,
+	// and empty rows are dropped as needed.
 	tight bool
 }
 
@@ -697,7 +697,7 @@ func (m Model) renderTransitionAck() string {
 	header := "Hand complete"
 	if m.game != nil {
 		if st, ok := m.game.State().(game.StateRoundOver); ok {
-			header = describeOutcome(st.Outcome)
+			header = m.describeOutcome(st.Outcome)
 		}
 	}
 	rows := []string{
@@ -739,13 +739,16 @@ func (m Model) renderStandings() string {
 	}
 	out := []string{statusStyle.Render("Hanchan complete")}
 	for _, r := range rows {
-		out = append(out, labelStyle.Render(fmt.Sprintf("  %s  %6d", seatLabel(r.seat), r.points)))
+		out = append(
+			out,
+			labelStyle.Render(fmt.Sprintf("  %s  %6d", m.playerColumn(r.seat), r.points)),
+		)
 	}
 	out = append(out, "")
 	if oc := m.match.FinalOutcome(); oc != nil {
 		reason := oc.Reason
 		if oc.Reason == "tobi" {
-			reason = "tobi: " + seatLabel(oc.BustSeat)
+			reason = "tobi: " + m.playerName(oc.BustSeat)
 		}
 		out = append(out, labelStyle.Render("Reason: "+reason))
 	}
@@ -753,27 +756,29 @@ func (m Model) renderStandings() string {
 	return strings.Join(out, "\n")
 }
 
-func describeOutcome(o game.Outcome) string {
+func (m Model) describeOutcome(o game.Outcome) string {
 	switch v := o.(type) {
 	case game.OutcomeRon:
 		amount := 0
 		if v.Result != nil {
 			amount = v.Result.Award.Total
 		}
-		return fmt.Sprintf("%s ron from %s — %d", seatLabel(v.Winner), seatLabel(v.Loser), amount)
+		return fmt.Sprintf(
+			"%s ron from %s — %d", m.playerName(v.Winner), m.playerName(v.Loser), amount,
+		)
 	case game.OutcomeTsumo:
 		amount := 0
 		if v.Result != nil {
 			amount = v.Result.Award.Total
 		}
-		return fmt.Sprintf("%s tsumo — %d", seatLabel(v.Winner), amount)
+		return fmt.Sprintf("%s tsumo — %d", m.playerName(v.Winner), amount)
 	case game.OutcomeRyuukyoku:
 		if len(v.TenpaiPlayers) == 0 {
 			return "Ryuukyoku — no tenpai"
 		}
 		names := make([]string, 0, len(v.TenpaiPlayers))
 		for _, s := range v.TenpaiPlayers {
-			names = append(names, seatLabel(s))
+			names = append(names, m.playerName(s))
 		}
 		return "Ryuukyoku — tenpai: " + strings.Join(names, ", ")
 	}
@@ -789,7 +794,7 @@ func (m Model) deltasRow(deltas, totals [4]int) string {
 		}
 		parts = append(
 			parts,
-			fmt.Sprintf("%s %s%d (→%d)", seatLabel(s), sign, deltas[s], totals[s]),
+			fmt.Sprintf("%s %s%d (→%d)", m.playerName(s), sign, deltas[s], totals[s]),
 		)
 	}
 	return m.widestFit(
@@ -798,18 +803,42 @@ func (m Model) deltasRow(deltas, totals [4]int) string {
 	)
 }
 
-func seatLabel(s game.Seat) string {
-	switch s {
-	case game.SeatEast:
+// humanMark follows the name of the human on the screens that list all players.
+// The place on those screens does not tell who is who, and the wind changes.
+const humanMark = "(you)"
+
+// windName returns the wind of a seat in the hand on the screen. A seat keeps
+// its place for the whole match, but its wind changes with the dealer.
+func (m Model) windName(s game.Seat) string {
+	wind := s.SeatWind()
+	if m.game != nil {
+		wind = m.game.SeatWindFor(s)
+	}
+	switch wind {
+	case tile.EastWind:
 		return "East"
-	case game.SeatSouth:
+	case tile.SouthWind:
 		return "South"
-	case game.SeatWest:
+	case tile.WestWind:
 		return "West"
-	case game.SeatNorth:
+	case tile.NorthWind:
 		return "North"
 	}
 	return "?"
+}
+
+// playerName is the wind of a seat, with a mark on the human.
+func (m Model) playerName(s game.Seat) string {
+	if s == HumanSeat {
+		return m.windName(s) + " " + humanMark
+	}
+	return m.windName(s)
+}
+
+// playerColumn pads the name of a player to the longest one, so that what
+// follows it lines up.
+func (m Model) playerColumn(s game.Seat) string {
+	return fmt.Sprintf("%-*s", len("South "+humanMark), m.playerName(s))
 }
 
 // fixtureHand is retained for the legacy New(renderer) path that constructs
@@ -866,14 +895,15 @@ func (m Model) renderStatus() string {
 		humanScore = m.match.Scores()[HumanSeat]
 	}
 	dora := m.doraIndicators()
+	wind := m.windName(HumanSeat)
 	return statusStyle.Render(m.widestFit(
 		fmt.Sprintf(
-			"%s  ·  Honba %d  ·  Riichi %d  ·  Wall %d  ·  Dora: %s  ·  Seat: South  ·  Score %d",
-			handLabel, honba, sticks, wallRemaining, dora, humanScore,
+			"%s  ·  Honba %d  ·  Riichi %d  ·  Wall %d  ·  Dora: %s  ·  Seat: %s  ·  Score %d",
+			handLabel, honba, sticks, wallRemaining, dora, wind, humanScore,
 		),
 		fmt.Sprintf(
-			"%s · H%d · R%d · W%d · D %s · S · %d",
-			handLabel, honba, sticks, wallRemaining, dora, humanScore,
+			"%s · H%d · R%d · W%d · D %s · %s · %d",
+			handLabel, honba, sticks, wallRemaining, dora, wind[:1], humanScore,
 		),
 	))
 }
@@ -920,9 +950,16 @@ func (m Model) renderToimenRow() string {
 	if m.match != nil {
 		score = m.match.Scores()[game.SeatNorth]
 	}
-	label := m.seatHeading(game.SeatNorth, fmt.Sprintf("        Toimen — North · %d", score))
+	held := 13
+	if m.game != nil {
+		held = len(m.game.Hand(game.SeatNorth))
+	}
+	label := m.seatHeading(
+		game.SeatNorth,
+		fmt.Sprintf("        Toimen — %s · %d", m.windName(game.SeatNorth), score),
+	)
 	melds := m.renderOpponentMelds(game.SeatNorth, m.screenWidth())
-	row := m.renderBackRow(13)
+	row := m.renderBackRow(held)
 	pond := renderPondZone(m.Pond(game.SeatNorth), m.renderer, m.widePondTilesPerRow())
 	parts := []string{label}
 	if melds != "" {
@@ -960,8 +997,9 @@ func (m Model) zones() (kami, centre, shimo int) {
 	return zoneWidths(m.tier(), m.isASCII())
 }
 
-// widePondTilesPerRow is the row length of North's and South's ponds. They have
-// the full width of the screen, so in the tight form one row holds them.
+// widePondTilesPerRow is the row length of the human's and the toimen's ponds.
+// They have the full width of the screen, so in the tight form one row holds
+// them.
 func (m Model) widePondTilesPerRow() int {
 	if m.tight {
 		return pondMaxVisibleTiles
@@ -970,8 +1008,8 @@ func (m Model) widePondTilesPerRow() int {
 }
 
 func (m Model) renderKamichaColumn() string {
-	label := m.seatHeading(game.SeatEast, "Kamicha · East"+m.scoreSuffix(game.SeatEast))
 	kamiW, _, _ := m.zones()
+	label := m.sideHeading(game.SeatEast, "Kamicha", kamiW-1) // a gap before the centre
 	melds := m.renderOpponentMelds(game.SeatEast, kamiW)
 	pond := renderPondZone(m.Pond(game.SeatEast), m.renderer, pondTilesPerRow(m.tier()))
 	parts := []string{label}
@@ -985,8 +1023,8 @@ func (m Model) renderKamichaColumn() string {
 }
 
 func (m Model) renderShimochaColumn() string {
-	label := m.seatHeading(game.SeatWest, "Shimocha · West"+m.scoreSuffix(game.SeatWest))
 	_, _, shimoW := m.zones()
+	label := m.sideHeading(game.SeatWest, "Shimocha", shimoW)
 	melds := m.renderOpponentMelds(game.SeatWest, shimoW)
 	pond := renderPondZone(m.Pond(game.SeatWest), m.renderer, pondTilesPerRow(m.tier()))
 	parts := []string{label}
@@ -997,6 +1035,17 @@ func (m Model) renderShimochaColumn() string {
 		parts = append(parts, pond)
 	}
 	return strings.Join(parts, "\n")
+}
+
+// sideHeading renders the label of a seat beside the centre. In the zones of the
+// Floor tier, "South" and "North" fit only without the first dot.
+func (m Model) sideHeading(s game.Seat, place string, room int) string {
+	name := m.windName(s) + m.scoreSuffix(s)
+	label, short := place+" · "+name, place+" "+name
+	if lipgloss.Width(label) > room && lipgloss.Width(short) <= room {
+		label = short
+	}
+	return m.seatHeading(s, label)
 }
 
 func (m Model) renderCentreInfo() string {
@@ -1013,14 +1062,17 @@ func (m Model) renderCentreInfo() string {
 		humanScore = m.match.Scores()[HumanSeat]
 	}
 	_, centreW, _ := m.zones()
-	format := "Round: %s\nHonba:  %d\nWall:   %d\nDora:   %s\nYou:    South · %d"
+	format := "Round: %s\nHonba:  %d\nWall:   %d\nDora:   %s\nYou:    %s · %d"
 	longest := lipgloss.Width("You:    South · 25000 [RIICHI]")
 	if centreW < longest {
-		format = "Round %s\nHonba %d\nWall %d\nDora %s\nYou\nSouth · %d"
+		format = "Round %s\nHonba %d\nWall %d\nDora %s\nYou\n%s · %d"
 		longest = lipgloss.Width("Round South 1")
 	}
 	lines := strings.Split(
-		fmt.Sprintf(format, handLabel, honba, wall, m.doraIndicators(), humanScore), "\n",
+		fmt.Sprintf(
+			format, handLabel, honba, wall, m.doraIndicators(), m.windName(HumanSeat), humanScore,
+		),
+		"\n",
 	)
 	for i, line := range lines {
 		if strings.HasPrefix(line, "You") {
@@ -1128,7 +1180,7 @@ func (m Model) renderSingleMeld(meld game.Meld) string {
 	if m.tight {
 		renderer = pondRendererFor(m.renderer)
 	}
-	marker := openMeldMarker(meld)
+	marker := m.openMeldMarker(meld)
 	calledIdx := calledTileIndex(meld)
 	parts := make([]string, 0, len(meld.Tiles)+2)
 	if calledIdx < 0 {
@@ -1166,23 +1218,13 @@ func (m Model) renderOpponentMelds(seat game.Seat, zoneWidth int) string {
 }
 
 // openMeldMarker returns the bracketed seat-source marker for an open meld.
-// Ankan returns "[A]" (no source seat); every other kind returns the From
-// seat letter.
-func openMeldMarker(meld game.Meld) string {
+// Ankan returns "[A]" (no source seat); every other kind returns the first
+// letter of the wind of the From seat.
+func (m Model) openMeldMarker(meld game.Meld) string {
 	if meld.Kind == game.MeldKan && meld.KanKind == game.KanAnkan {
 		return "[A]"
 	}
-	switch meld.From {
-	case game.SeatEast:
-		return "[E]"
-	case game.SeatSouth:
-		return "[S]"
-	case game.SeatWest:
-		return "[W]"
-	case game.SeatNorth:
-		return "[N]"
-	}
-	return "[?]"
+	return "[" + m.windName(meld.From)[:1] + "]"
 }
 
 // calledTileIndex returns the index within meld.Tiles of the tile most

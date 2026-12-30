@@ -38,6 +38,31 @@ var screenSizes = []screenSize{
 	{ASCIIRenderer{}, 120, 36},
 }
 
+// fitCase is a full table on a screen. The names of the seats have different
+// lengths in each hand.
+type fitCase struct {
+	screenSize
+	hand  int
+	melds string // a key of meldSets
+}
+
+func (c fitCase) String() string {
+	return fmt.Sprintf("%s/hand %d/%s", c.screenSize, c.hand, c.melds)
+}
+
+func fitCases(t *testing.T) []fitCase {
+	t.Helper()
+	var cases []fitCase
+	for _, size := range screenSizes {
+		for hand := range 4 {
+			for melds := range meldSets(t, game.SeatEast) {
+				cases = append(cases, fitCase{size, hand, melds})
+			}
+		}
+	}
+	return cases
+}
+
 var ansiStyle = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 // wantFit checks the size of a screen and returns its text without styles.
@@ -135,64 +160,64 @@ func TestCentreKeepsAGapBeforeTheRightSeat(t *testing.T) {
 func TestPlayLayoutFitsLateInAHand(t *testing.T) {
 	const discards = "123456789m1234p"
 	hand := tiles(t, "1112223334447z6z")
-	for _, size := range screenSizes {
-		for name := range meldSets(t, game.SeatEast) {
-			t.Run(size.String()+"/"+name, func(t *testing.T) {
-				m, g := newTable(t)
-				m.renderer = size.renderer
-				var melds []game.Meld
-				for s := range game.Seat(4) {
-					g.SetTestPond(s, tiles(t, discards))
-					g.SetTestRiichiDeclared(s, name == "closed")
-					melds = meldSets(t, (s+1)%4)[name]
-					for _, meld := range melds {
-						g.SetTestMeld(s, meld)
-					}
+	for _, c := range fitCases(t) {
+		t.Run(c.String(), func(t *testing.T) {
+			size, name := c.screenSize, c.melds
+			m := tableInHand(t, size.renderer, c.hand)
+			g := m.game
+			var melds []game.Meld
+			for s := range game.Seat(4) {
+				g.SetTestPond(s, tiles(t, discards))
+				g.SetTestRiichiDeclared(s, name == "closed")
+				melds = meldSets(t, (s+1)%4)[name]
+				for _, meld := range melds {
+					g.SetTestMeld(s, meld)
 				}
-				held := hand[3*len(melds):]
-				g.SetTestHand(HumanSeat, held)
-				g.SetTestState(game.StateAwaitingDiscard{Player: HumanSeat})
-				updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
-				m = updated.(Model)
-				wantFit(t, m.renderLayout(), size)
+				g.SetTestHand(s, tiles(t, noten)[3*len(melds):])
+			}
+			held := hand[3*len(melds):]
+			g.SetTestHand(HumanSeat, held)
+			g.SetTestState(game.StateAwaitingDiscard{Player: HumanSeat})
+			updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+			m = updated.(Model)
+			wantFit(t, m.renderLayout(), size)
 
-				// The footer is three rows high with a message and the waits.
-				m = pressKey(t, m, "?")
-				m.ackText = "discard: only the drawn tile after riichi"
-				screen := wantFit(t, m.renderLayout(), size)
-				wantShown(t, screen, "25000", 5) // the status line and four seats
-				wantShown(t, screen, "+1 earlier", 4)
-				wantShown(t, screen, "Quit", 1)
-				wantShown(t, screen, "Wait:", 1)
-				wantShown(t, screen, m.ackText, 1)
-				if name == "closed" {
-					wantShown(t, screen, ansiStyle.ReplaceAllString(m.badge("riichi"), ""), 4)
-				}
-				want := map[string]int{}
-				for _, h := range held {
-					want[face(size.renderer, h)]++
-				}
-				for _, d := range tiles(t, discards)[1:] {
-					want[face(size.renderer, d)] += 4
-				}
-				for f, n := range want {
-					wantShown(t, screen, f, n)
-				}
-				seats := 4
-				if len(melds) > 2 {
-					seats = 1 // the other seats fold some of them
-				}
-				wantShown(
-					t,
-					screen,
-					face(size.renderer, tile.Tile{ID: tile.P5}),
-					seats*fives(melds),
-				)
-				if t.Failed() {
-					t.Log("\n" + screen)
-				}
-			})
-		}
+			// The footer is three rows high with a message and the waits.
+			m = pressKey(t, m, "?")
+			m.ackText = "discard: only the drawn tile after riichi"
+			screen := wantFit(t, m.renderLayout(), size)
+			wantShown(t, screen, "25000", 5) // the status line and four seats
+			wantShown(t, screen, "+1 earlier", 4)
+			wantShown(t, screen, "Quit", 1)
+			wantShown(t, screen, "Wait:", 1)
+			wantShown(t, screen, m.ackText, 1)
+			if name == "closed" {
+				wantShown(t, screen, ansiStyle.ReplaceAllString(m.badge("riichi"), ""), 4)
+			}
+			want := map[string]int{}
+			for _, h := range held {
+				want[face(size.renderer, h)]++
+			}
+			for _, d := range tiles(t, discards)[1:] {
+				want[face(size.renderer, d)] += 4
+			}
+			for f, n := range want {
+				wantShown(t, screen, f, n)
+			}
+			seats := 4
+			if len(melds) > 2 {
+				seats = 1 // the other seats fold some of them
+			}
+			wantShown(
+				t,
+				screen,
+				face(size.renderer, tile.Tile{ID: tile.P5}),
+				seats*fives(melds),
+			)
+			if t.Failed() {
+				t.Log("\n" + screen)
+			}
+		})
 	}
 }
 
@@ -219,76 +244,77 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 		},
 	}
 	concealed := tiles(t, "111222333444z9s")
-	for _, size := range screenSizes {
+	for _, c := range fitCases(t) {
 		for kind, outcome := range outcomes {
-			for name := range meldSets(t, game.SeatEast) {
-				t.Run(size.String()+"/"+kind+"/"+name, func(t *testing.T) {
-					gm := game.NewMatch(7)
-					g := gm.CurrentGame()
-					var melds []game.Meld
-					for s := range game.Seat(4) {
-						melds = meldSets(t, (s+1)%4)[name]
-						for _, meld := range melds {
-							g.SetTestMeld(s, meld)
-						}
-						g.SetTestHand(s, concealed[3*len(melds):])
+			t.Run(c.String()+"/"+kind, func(t *testing.T) {
+				size, name := c.screenSize, c.melds
+				gm := game.NewMatch(7)
+				gm.SetTestHandIndex(c.hand)
+				g := gm.CurrentGame()
+				var melds []game.Meld
+				for s := range game.Seat(4) {
+					melds = meldSets(t, (s+1)%4)[name]
+					for _, meld := range melds {
+						g.SetTestMeld(s, meld)
 					}
-					if kind == "tsumo" {
-						held := slices.Clone(concealed[3*len(melds):])
-						g.SetTestHand(game.SeatSouth, append(held, win))
-					}
-					g.SetTestRiichiDeclared(game.SeatSouth, true) // for the ura-dora line
-					g.SetTestState(game.StateRoundOver{Outcome: outcome})
-					m := NewWithMatch(size.renderer, gm)
-					updated, _ := m.Update(
-						tea.WindowSizeMsg{Width: size.width, Height: size.height},
-					)
-					screen := wantFit(t, updated.(Model).renderEndPanel(), size)
+					g.SetTestHand(s, concealed[3*len(melds):])
+				}
+				if kind == "tsumo" {
+					held := slices.Clone(concealed[3*len(melds):])
+					g.SetTestHand(game.SeatSouth, append(held, win))
+				}
+				g.SetTestRiichiDeclared(game.SeatSouth, true) // for the ura-dora line
+				g.SetTestState(game.StateRoundOver{Outcome: outcome})
+				m := NewWithMatch(size.renderer, gm)
+				updated, _ := m.Update(
+					tea.WindowSizeMsg{Width: size.width, Height: size.height},
+				)
+				screen := wantFit(t, updated.(Model).renderEndPanel(), size)
 
-					wantShown(t, screen, endPanelFooter, 1)
-					m = updated.(Model)
-					for s := range game.Seat(4) {
-						wantShown(t, screen, seatLabel(s), 2) // the hand and the points
-						points := fmt.Sprintf(
-							"%d (→%d)",
-							m.pendingTransition.Deltas[s],
-							m.pendingTransition.NewTotals[s],
-						)
-						wantShown(t, screen, points, 1)
-					}
-					want := map[string]int{}
-					for _, h := range concealed[3*len(melds):] {
-						want[face(size.renderer, h)] += 4
-					}
-					if kind != "ryuukyoku" {
-						want[face(size.renderer, win)]++
-					}
-					for f, n := range want {
-						wantShown(t, screen, f, n)
-					}
-					wantShown(
-						t,
-						screen,
-						face(size.renderer, tile.Tile{ID: tile.P5}),
-						4*fives(melds),
+				wantShown(t, screen, endPanelFooter, 1)
+				m = updated.(Model)
+				for s := range game.Seat(4) {
+					wantShown(t, screen, m.windName(s), 2) // the hand and the points
+					points := fmt.Sprintf(
+						"%d (→%d)",
+						m.pendingTransition.Deltas[s],
+						m.pendingTransition.NewTotals[s],
 					)
-					if kind == "ryuukyoku" {
-						wantShown(t, screen, "tenpai", 2)
-						wantShown(t, screen, "noten", 2)
-					} else {
-						wantShown(t, "\n"+screen, "\n[W] ", 1)
-						wantShown(t, screen, "Ura-dora: ", 1)
-						wantShown(t, screen, "Han 10 · Fu 30 · Base", 1)
-						for _, y := range result.YakuMatches {
-							wantShown(t, strings.Join(strings.Fields(screen), " "), y.Name, 1)
-						}
-						wantShown(t, screen, "Dora 4", 1)
+					wantShown(t, screen, points, 1)
+				}
+				wantShown(t, screen, humanMark, 2)
+				want := map[string]int{}
+				for _, h := range concealed[3*len(melds):] {
+					want[face(size.renderer, h)] += 4
+				}
+				if kind != "ryuukyoku" {
+					want[face(size.renderer, win)]++
+				}
+				for f, n := range want {
+					wantShown(t, screen, f, n)
+				}
+				wantShown(
+					t,
+					screen,
+					face(size.renderer, tile.Tile{ID: tile.P5}),
+					4*fives(melds),
+				)
+				if kind == "ryuukyoku" {
+					wantShown(t, screen, "tenpai", 2)
+					wantShown(t, screen, "noten", 2)
+				} else {
+					wantShown(t, "\n"+screen, "\n[W] ", 1)
+					wantShown(t, screen, "Ura-dora: ", 1)
+					wantShown(t, screen, "Han 10 · Fu 30 · Base", 1)
+					for _, y := range result.YakuMatches {
+						wantShown(t, strings.Join(strings.Fields(screen), " "), y.Name, 1)
 					}
-					if t.Failed() {
-						t.Log("\n" + screen)
-					}
-				})
-			}
+					wantShown(t, screen, "Dora 4", 1)
+				}
+				if t.Failed() {
+					t.Log("\n" + screen)
+				}
+			})
 		}
 	}
 }
