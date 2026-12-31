@@ -36,11 +36,11 @@ var policies = map[string][]string{
 	"caller": {"t", "r", "k", "p", "c", "d", "2", " "},
 }
 
-// playMatch plays one hanchan through Model.Update. Bots move on BotTickMsg.
+// playMatch plays a match through Model.Update. Bots move on BotTickMsg.
 // check runs after each input.
-func playMatch(t *testing.T, seed int64, keys []string, check func(Model)) {
+func playMatch(t *testing.T, gm *game.Match, keys []string, check func(Model)) {
 	t.Helper()
-	m := NewWithMatch(HanziRenderer{}, game.NewMatch(seed))
+	m := NewWithMatch(HanziRenderer{}, gm)
 	ticks := 0 // bot ticks on their way
 	schedule := func(cmd tea.Cmd) {
 		if cmd != nil {
@@ -90,8 +90,9 @@ func TestMatchesFinishAndConserveTilesAndPoints(t *testing.T) {
 		for seed := int64(1); seed <= 25; seed++ {
 			t.Run(fmt.Sprintf("%s/seed=%d", name, seed), func(t *testing.T) {
 				t.Parallel()
-				scores := game.NewMatch(seed).Scores()
-				playMatch(t, seed, keys, func(m Model) {
+				gm := game.NewMatch(seed)
+				scores := gm.Scores()
+				playMatch(t, gm, keys, func(m Model) {
 					if tr := m.pendingTransition; tr != nil {
 						for s := range scores {
 							scores[s] += tr.Deltas[s]
@@ -108,6 +109,25 @@ func TestMatchesFinishAndConserveTilesAndPoints(t *testing.T) {
 					checkPoints(t, m)
 					checkTiles(t, m.game)
 				})
+			})
+		}
+	}
+}
+
+func TestMatchesFinishAfterTheEastRound(t *testing.T) {
+	for name, keys := range policies {
+		for seed := int64(1); seed <= 25; seed++ {
+			t.Run(fmt.Sprintf("%s/seed=%d", name, seed), func(t *testing.T) {
+				t.Parallel()
+				gm := game.NewMatchWithOptions(
+					seed,
+					game.MatchOptions{Akadora: true, EastOnly: true},
+				)
+				playMatch(t, gm, keys, func(m Model) { checkPoints(t, m) })
+				reason := gm.FinalOutcome().Reason
+				if hands := gm.HandIndex(); hands != 4 && reason != "tobi" {
+					t.Errorf("the match ended after %d hands: %s", hands, reason)
+				}
 			})
 		}
 	}

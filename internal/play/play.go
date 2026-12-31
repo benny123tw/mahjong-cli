@@ -696,8 +696,8 @@ func (m Model) renderTransitionAck() string {
 	return strings.Join(rows, "\n")
 }
 
-// renderStandings draws the end-of-match standings: four rows sorted by
-// score descending, the match-end reason, and a quit prompt.
+// renderStandings draws the end-of-match standings: the kind of match, four
+// rows sorted by score descending, the match-end reason, and a quit prompt.
 func (m Model) renderStandings() string {
 	if m.match == nil {
 		return ""
@@ -718,7 +718,11 @@ func (m Model) renderStandings() string {
 			}
 		}
 	}
-	out := []string{statusStyle.Render("Hanchan complete")}
+	header := "Hanchan complete"
+	if m.match.Options().EastOnly {
+		header = "East-only match complete"
+	}
+	out := []string{statusStyle.Render(header)}
 	for _, r := range rows {
 		out = append(
 			out,

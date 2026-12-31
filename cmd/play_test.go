@@ -82,6 +82,25 @@ func TestPlayCmdRegistersSeedAndAsciiFlags(t *testing.T) {
 	}
 }
 
+func TestPlayFlagsSetTheRulesOfTheMatch(t *testing.T) {
+	for args, want := range map[string]game.MatchOptions{
+		"":                         {Akadora: true},
+		"--no-akadora":             {},
+		"--east-only":              {Akadora: true, EastOnly: true},
+		"--east-only --no-akadora": {EastOnly: true},
+	} {
+		t.Run(args, func(t *testing.T) {
+			t.Cleanup(func() { flagPlayNoAkadora, flagPlayEastOnly = false, false })
+			if err := playCmd.ParseFlags(strings.Fields(args)); err != nil {
+				t.Fatal(err)
+			}
+			if got := matchOptions(); got != want {
+				t.Errorf("options = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 func TestRandomSeedReturnsNonZeroInTypicalRuns(t *testing.T) {
 	// Cosmetic sanity check: the OS PRNG should produce a non-zero int64
 	// in normal conditions. A zero return is the documented fallback for
