@@ -1,6 +1,8 @@
 package play
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,9 +22,12 @@ import (
 // these vars exist so existing tests don't need to be reworded each time the
 // table is reorganized.
 var (
-	defaultKamiZoneWidth, _, _ = zoneWidths(TierDefault, false)
-	defaultTierWidth, _        = tierMinSize(TierDefault, false)
+	defaultSideZoneWidth, _ = zoneWidths(TierDefault)
+	defaultTierWidth, _     = tierMinSize(TierDefault)
 )
+
+// handRows is the height of a Chinese tile in the hand form.
+const handRows = 2
 
 // TestWindowSizeMsgUpdatesModelAndSelectsTier asserts that every dimension
 // case captures width/height onto the Model AND yields the expected tier
@@ -42,15 +47,15 @@ func TestWindowSizeMsgUpdatesModelAndSelectsTier(t *testing.T) {
 		{"default 80x24", 80, 24, want{tier: TierDefault}},
 		{"max 120x40", 120, 40, want{tier: TierMax}},
 		{"expanded 100x30", 100, 30, want{tier: TierExpanded}},
-		{"floor 60x20", 60, 20, want{tier: TierFloor}},
-		{"sub-floor width 59x20", 59, 20, want{wantTooSmall: true}},
-		{"sub-floor height 80x19", 80, 19, want{wantTooSmall: true}},
+		{"floor 64x24", 64, 24, want{tier: TierFloor}},
+		{"sub-floor width 63x24", 63, 24, want{wantTooSmall: true}},
+		{"sub-floor height 80x23", 80, 23, want{wantTooSmall: true}},
 		{"height clamps 120x24 to default", 120, 24, want{tier: TierDefault}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			g := game.New(7)
-			m := NewWithGame(UnicodeRenderer{}, g)
+			m := NewWithGame(HanziRenderer{}, g)
 			updated, _ := m.Update(tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
 			mu := updated.(Model)
 			if mu.width != tc.width || mu.height != tc.height {
@@ -59,24 +64,24 @@ func TestWindowSizeMsgUpdatesModelAndSelectsTier(t *testing.T) {
 					tc.width, tc.height, mu.width, mu.height,
 				)
 			}
-			tier, ok := tierFor(mu.width, mu.height, mu.isASCII())
+			tier, ok := tierFor(mu.width, mu.height)
 			if tc.want.wantTooSmall {
 				if ok {
-					t.Errorf("tierFor(%d,%d,false) = (%v, true), want too-small",
+					t.Errorf("tierFor(%d,%d) = (%v, true), want too-small",
 						tc.width, tc.height, tier)
 				}
-				if got := mu.View().Content; !strings.Contains(got, "Terminal too small") {
+				if got := mu.View().Content; !strings.Contains(got, "need 64×24") {
 					t.Errorf("View at sub-floor %dx%d does not show too-small notice. View:\n%s",
 						tc.width, tc.height, got)
 				}
 				return
 			}
 			if !ok {
-				t.Fatalf("tierFor(%d,%d,false) reported too-small, want %v",
+				t.Fatalf("tierFor(%d,%d) reported too-small, want %v",
 					tc.width, tc.height, tc.want.tier)
 			}
 			if tier != tc.want.tier {
-				t.Errorf("tierFor(%d,%d,false) = %v, want %v",
+				t.Errorf("tierFor(%d,%d) = %v, want %v",
 					tc.width, tc.height, tier, tc.want.tier)
 			}
 		})
@@ -85,7 +90,7 @@ func TestWindowSizeMsgUpdatesModelAndSelectsTier(t *testing.T) {
 
 func TestModelReflectsGameHandAndDiscards(t *testing.T) {
 	g := game.New(7)
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 
 	if got, want := len(m.Hand()), 13; got != want {
 		t.Errorf("Model.Hand() length = %d, want %d", got, want)
@@ -105,7 +110,7 @@ func TestTsumoKeyOnYakulessHandReportsRejection(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 't'})
 	mu, ok := updated.(Model)
 	if !ok {
@@ -141,7 +146,7 @@ func TestCallWindowFooterShowsOnlyLegalKeys(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.P5}, Discarder: game.SeatEast},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	footer := m.RenderCallFooter()
 	if !strings.Contains(footer, "[P]") {
 		t.Errorf("Call footer = %q, want to contain [P] (pon is legal)", footer)
@@ -157,7 +162,7 @@ func TestSpaceInCallWindowRecordsPass(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.M5}, Discarder: game.SeatEast},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: ' '})
 	mu, ok := updated.(Model)
 	if !ok {
@@ -199,39 +204,14 @@ func TestRenderHandInsertsGapBeforeDrawnTile(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	r := UnicodeRenderer{}
+	r := HanziRenderer{}
 	m := NewWithGame(r, g)
 	rendered := m.renderHand()
 
-	// The drawn tile (M4) renders as `<glyph><vs15> ` — find the rightmost
-	// occurrence and confirm there is at least Width() whitespace cells
-	// immediately before it (the gap), in addition to the previous tile's
-	// own trailing space.
-	drawnGlyph := r.Tile(tile.Tile{ID: tile.M4})[0]
-	idx := strings.LastIndex(rendered, drawnGlyph)
-	if idx < 0 {
-		t.Fatalf("rendered hand missing drawn tile glyph: rendered=%q", rendered)
-	}
-	prefix := rendered[:idx]
-	trailing := 0
-	for i := len(prefix) - 1; i >= 0; i-- {
-		if prefix[i] == ' ' {
-			trailing++
-			continue
-		}
-		break
-	}
-	// Width() cells of inserted gap PLUS the previous tile's own trailing
-	// space = at least Width() + 1 trailing whitespace before the drawn
-	// tile's glyph.
-	want := r.Width() + 1
-	if trailing < want {
-		t.Errorf(
-			"AwaitingDiscard{Human}: expected ≥%d trailing whitespace before drawn tile, got %d. rendered=%q",
-			want,
-			trailing,
-			rendered,
-		)
+	drawn := tile.New(tile.M4)
+	want := (13 + 1) * tileWidth // 13 tiles and the gap
+	if at := theOnly(t, drawn, handTiles(rendered, r, drawn)); at.col != want {
+		t.Errorf("the drawn tile is in column %d, want %d:\n%s", at.col, want, rendered)
 	}
 }
 
@@ -257,32 +237,12 @@ func TestRenderHandNoGapWhenNotAwaitingDiscard(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDraw{Player: game.SeatSouth})
 
-	r := UnicodeRenderer{}
+	r := HanziRenderer{}
 	m := NewWithGame(r, g)
 	rendered := m.renderHand()
 
-	// Each tile rendered ends with a single trailing space (built into
-	// UnicodeRenderer.Tile). A run of ≥ Width()+1 consecutive whitespace
-	// would indicate a gap was inserted; that should NOT happen here.
-	maxRun := 0
-	cur := 0
-	for i := 0; i < len(rendered); i++ {
-		if rendered[i] == ' ' {
-			cur++
-			if cur > maxRun {
-				maxRun = cur
-			}
-			continue
-		}
-		cur = 0
-	}
-	if maxRun > r.Width() {
-		t.Errorf(
-			"AwaitingDraw with 13-tile hand: found whitespace run of %d (>Width()=%d), expected dense rendering with no gap. rendered=%q",
-			maxRun,
-			r.Width(),
-			rendered,
-		)
+	if got, want := lipgloss.Width(rendered), 13*tileWidth; got != want {
+		t.Errorf("13 tiles are %d columns wide, want %d without a gap:\n%s", got, want, rendered)
 	}
 }
 
@@ -309,7 +269,7 @@ func TestCursorAtIndex13HighlightsDrawnTile(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	r := UnicodeRenderer{}
+	r := HanziRenderer{}
 	m := NewWithGame(r, g)
 	// Move cursor to the rightmost (drawn) tile.
 	for range 13 {
@@ -321,36 +281,17 @@ func TestCursorAtIndex13HighlightsDrawnTile(t *testing.T) {
 	}
 
 	rendered := m.renderHand()
-	// focusedTileStyle injects ANSI escape `\x1b[` before the highlighted
-	// tile glyph. Since cursor=13, that escape should appear immediately
-	// before the drawn-tile glyph (M4), not before any of the leftmost 13.
-	drawnGlyph := r.Tile(tile.Tile{ID: tile.M4})[0]
-	drawnIdx := strings.LastIndex(rendered, drawnGlyph)
-	if drawnIdx < 0 {
-		t.Fatalf("drawn tile glyph missing from rendered output: %q", rendered)
+	wantOnlySelected(t, rendered, tile.New(tile.M4))
+}
+
+// wantOnlySelected checks that the screen marks one tile and returns its place.
+func wantOnlySelected(t *testing.T, screen string, x tile.Tile) place {
+	t.Helper()
+	at := theOnly(t, x, places(screen, plain(HanziRenderer{}.Tile(x, true))))
+	if rows := strings.Count(plain(screen), "▌"); rows != 2 {
+		t.Errorf("%d rows with the edge of a selected tile, want the 2 of %s", rows, x)
 	}
-	// Find the most recent ANSI start before drawnIdx.
-	prefix := rendered[:drawnIdx]
-	lastEsc := strings.LastIndex(prefix, "\x1b[")
-	if lastEsc < 0 {
-		t.Fatalf("no ANSI escape before drawn tile (expected cursor highlight): %q", rendered)
-	}
-	// Between lastEsc and drawnIdx there should be only the escape sequence
-	// (ending in 'm') — no other tile glyphs. A simple check: no other
-	// glyphs from the leftmost 13 should appear after lastEsc.
-	tail := prefix[lastEsc:]
-	for _, want := range []string{
-		r.Tile(tile.Tile{ID: tile.Chun})[0],
-		r.Tile(tile.Tile{ID: tile.S1})[0],
-	} {
-		if strings.Contains(tail, want) {
-			t.Errorf(
-				"cursor's ANSI escape appears too early — tile %q renders between escape and drawn tile, suggests cursor lands in gap. rendered=%q",
-				want,
-				rendered,
-			)
-		}
-	}
+	return at
 }
 
 // TestAutoDrawHumanJumpsCursorToDrawnTile confirms the cursor lands on
@@ -376,7 +317,7 @@ func TestAutoDrawHumanJumpsCursorToDrawnTile(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDraw{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	m.cursor = 5
 	m = m.autoDrawHuman()
 
@@ -413,7 +354,7 @@ func TestBotTickIsNotScheduledWhenHumanHasLegalPon(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.P5}, Discarder: game.SeatEast},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	if cmd := m.Init(); cmd != nil {
 		t.Errorf(
 			"Init() with human-has-legal-pon scheduled a bot tick (cmd != nil); the human's call window must wait for input",
@@ -450,7 +391,7 @@ func TestNoCallWindowOnHumansOwnDiscard(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.P5}, Discarder: game.SeatSouth},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	if cmd := m.Init(); cmd == nil {
 		t.Errorf(
 			"Init() with human-as-discarder did NOT schedule a bot tick; " +
@@ -497,7 +438,7 @@ func TestBotTickIsScheduledWhenHumanHasNoLegalClaim(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.Chun}, Discarder: game.SeatEast},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	if cmd := m.Init(); cmd == nil {
 		t.Errorf(
 			"Init() with no-legal-human-claim returned nil cmd; bot tick should be scheduled to auto-pass",
@@ -520,7 +461,7 @@ func TestBotTickIsNotScheduledWhenHumanCanRon(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.S7}, Discarder: game.SeatWest},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	if cmd := m.Init(); cmd != nil {
 		t.Error(
 			"Init() scheduled a bot tick while the human's only legal claim is ron; " +
@@ -532,7 +473,7 @@ func TestBotTickIsNotScheduledWhenHumanCanRon(t *testing.T) {
 func TestBotTickAdvancesBotTurn(t *testing.T) {
 	g := game.New(7)
 	// State is already AwaitingDraw{East} at New; East is a bot.
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 
 	// Init should schedule a bot tick when starting on a bot's turn.
 	cmd := m.Init()
@@ -586,7 +527,7 @@ func TestRiichiKeyDeclaresRiichiWhenLegal(t *testing.T) {
 	g.SetTestHand(game.SeatSouth, fourteenTileTenpai14())
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	m.cursor = 13
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 'r'})
 	mu := updated.(Model)
@@ -624,7 +565,7 @@ func TestRiichiKeyRejectedWithDescriptiveAck(t *testing.T) {
 	g.SetTestHand(game.SeatSouth, noisy)
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	m.cursor = 0
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 'r'})
 	mu := updated.(Model)
@@ -660,7 +601,7 @@ func TestRonKeyDeclaresRonWhenLegal(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.S7}, Discarder: game.SeatEast},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 'r'})
 	mu := updated.(Model)
 
@@ -685,7 +626,7 @@ func TestRonKeyRejectedWhenFuriten(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.S7}, Discarder: game.SeatEast},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 'r'})
 	mu := updated.(Model)
 
@@ -707,7 +648,7 @@ func TestCallFooterShowsLiveRonWhenLegal(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.S7}, Discarder: game.SeatEast},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	footer := m.RenderCallFooter()
 	if !strings.Contains(footer, "[R]on") {
 		t.Errorf("footer = %q, want [R]on label", footer)
@@ -725,7 +666,7 @@ func TestCallFooterShowsFuritenSuffixWhenBlocked(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.S7}, Discarder: game.SeatEast},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	footer := m.RenderCallFooter()
 	if !strings.Contains(footer, "(furiten)") {
 		t.Errorf("footer = %q, want (furiten) suffix when permanent furiten blocks ron", footer)
@@ -758,7 +699,7 @@ func TestBotDispatchTsumoOnWinningHand(t *testing.T) {
 	g.SetTestHand(game.SeatEast, fourteenTileWinningHand())
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatEast})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(BotTickMsg{})
 	mu := updated.(Model)
 
@@ -782,7 +723,7 @@ func TestBotDispatchRiichiOnTenpaiHand(t *testing.T) {
 	g.SetTestHand(game.SeatEast, tenpai)
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatEast})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(BotTickMsg{})
 	mu := updated.(Model)
 
@@ -822,7 +763,7 @@ func TestBotDispatchRonOnYakuBearingDiscard(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.S7}, Discarder: game.SeatEast},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(BotTickMsg{})
 	mu := updated.(Model)
 
@@ -864,7 +805,7 @@ func TestBotDispatchPonOnYakuhaiDiscard(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.EastWind}, Discarder: game.SeatEast},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(BotTickMsg{})
 	mu := updated.(Model)
 
@@ -905,7 +846,7 @@ func TestBotDispatchAvoidsGenbutsuAgainstRiichiDeclarer(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatNorth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(BotTickMsg{})
 	mu := updated.(Model)
 
@@ -936,7 +877,7 @@ func TestBotDispatchDoesNotSubmitForHuman(t *testing.T) {
 		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.S7}, Discarder: game.SeatEast},
 	)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(BotTickMsg{})
 	mu := updated.(Model)
 
@@ -956,7 +897,7 @@ func TestStatusBarReflectsMatchState(t *testing.T) {
 	m.SetTestHonba(1)
 	m.SetTestHandIndex(1) // East 2
 
-	model := NewWithMatch(UnicodeRenderer{}, m)
+	model := NewWithMatch(HanziRenderer{}, m)
 	status := model.View().Content
 
 	if !strings.Contains(status, "East 2") {
@@ -984,7 +925,7 @@ func TestEndOfHandAckPanelOnRoundOver(t *testing.T) {
 		Result: &calc.Result{Award: score.Award{Total: 1000, Base: 240}},
 	}})
 
-	model := NewWithMatch(UnicodeRenderer{}, m)
+	model := NewWithMatch(HanziRenderer{}, m)
 	updated, _ := model.Update(BotTickMsg{})
 	mu := updated.(Model)
 
@@ -1010,7 +951,7 @@ func TestKeypressOnAckAdvancesToNextHand(t *testing.T) {
 		Result: &calc.Result{Award: score.Award{Total: 1000, Base: 240}},
 	}})
 
-	model := NewWithMatch(UnicodeRenderer{}, m)
+	model := NewWithMatch(HanziRenderer{}, m)
 	// First Update fires AdvanceFromOutcome and sets pendingTransition.
 	model1, _ := model.Update(BotTickMsg{})
 	mu1 := model1.(Model)
@@ -1058,7 +999,7 @@ func TestStandingsScreenOnHanchanCompletion(t *testing.T) {
 		t.Fatalf("precondition: match should be finished at South 4 with non-renchan outcome")
 	}
 
-	model := NewWithMatch(UnicodeRenderer{}, m)
+	model := NewWithMatch(HanziRenderer{}, m)
 	view := model.View().Content
 
 	if !strings.Contains(view, "Hanchan complete") {
@@ -1102,11 +1043,11 @@ func TestFuritenBadgeAppearsWhenHumanTenpaiAndFuriten(t *testing.T) {
 	g.SetTestPond(game.SeatSouth, []tile.Tile{{ID: tile.M1}})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	footer := m.renderFooter()
 	if !strings.Contains(footer, "FURITEN") {
 		t.Errorf(
-			"Unicode footer missing [FURITEN] badge for tenpai+furiten human. Footer:\n%s",
+			"footer missing [FURITEN] badge for tenpai+furiten human. Footer:\n%s",
 			footer,
 		)
 	}
@@ -1163,7 +1104,7 @@ func TestFuritenBadgeAbsentWhenNotTenpai(t *testing.T) {
 	g.SetTestPond(game.SeatSouth, []tile.Tile{{ID: tile.M1}})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	footer := m.renderFooter()
 	if strings.Contains(footer, "FURITEN") || strings.Contains(footer, "(furiten)") {
 		t.Errorf("non-tenpai hand should NOT show furiten badge. Footer:\n%s", footer)
@@ -1194,7 +1135,7 @@ func TestFuritenBadgeAbsentInCallWindow(t *testing.T) {
 		Discarder: game.SeatEast,
 	})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	footer := m.renderFooter()
 	// Call-window footer renders RenderCallFooter which uses the inline
 	// [R]on (furiten) suffix. We assert the standalone [FURITEN] badge is NOT
@@ -1234,7 +1175,7 @@ func TestBotDiscardsGenbutsuFromAHopelessHand(t *testing.T) {
 		t.Fatalf("planted hand shanten = %d, want >= 2", got)
 	}
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(BotTickMsg{})
 	mu := updated.(Model)
 
@@ -1293,7 +1234,7 @@ func TestRenderHandIncludesOpenMeldsWithSeatMarkers(t *testing.T) {
 		},
 	})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	out := m.renderHand()
 
 	if !strings.Contains(out, "[E]") {
@@ -1325,7 +1266,7 @@ func TestRenderHandPreservesByteIdenticalOutputWhenNoMelds(t *testing.T) {
 		{ID: tile.SouthWind},
 	})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	out := m.renderHand()
 
 	for _, marker := range []string{"[E]", "[S]", "[W]", "[N]", "[A]"} {
@@ -1364,26 +1305,23 @@ func TestRenderOpenMeldsMarkerPointsAtCalledTile(t *testing.T) {
 		From:  game.SeatWest,
 	})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
-	out := strings.Join(m.renderMelds(game.SeatSouth), " ")
+	m := NewWithGame(HanziRenderer{}, g)
+	out := m.renderMelds(game.SeatSouth)[0]
 
-	r := UnicodeRenderer{}
-	m2Glyph := strings.Join(r.Tile(tile.Tile{ID: tile.M2}), "\n")
-	m3Glyph := strings.Join(r.Tile(tile.Tile{ID: tile.M3}), "\n")
-	m4Glyph := strings.Join(r.Tile(tile.Tile{ID: tile.M4}), "\n")
-
-	idxM2 := strings.Index(out, m2Glyph)
-	idxM3 := strings.Index(out, m3Glyph)
-	idxM4 := strings.Index(out, m4Glyph)
-	idxMarker := strings.Index(out, "[W]")
-	if idxM2 < 0 || idxM3 < 0 || idxM4 < 0 || idxMarker < 0 {
-		t.Fatalf("expected all of [W], M2, M3, M4 in output. Output:\n%s", out)
+	column := func(id uint8) int {
+		x := tile.New(id)
+		return theOnly(t, x, smallTiles(out, m.renderer, x)).col
 	}
-	if !(idxM2 < idxM3 && idxM3 < idxMarker && idxMarker < idxM4) {
+	marker := places(out, "[W]")
+	if len(marker) != 1 {
+		t.Fatalf("%d [W] markers, want 1. Output:\n%s", len(marker), out)
+	}
+	m2, m3, w, m4 := column(tile.M2), column(tile.M3), marker[0].col, column(tile.M4)
+	if !(m2 < m3 && m3 < w && w < m4) {
 		t.Errorf(
 			"expected order: M2 < M3 < [W] < M4 (marker pointing at called tile M4). "+
 				"Got M2=%d M3=%d [W]=%d M4=%d. Output:\n%s",
-			idxM2, idxM3, idxMarker, idxM4, out,
+			m2, m3, w, m4, out,
 		)
 	}
 }
@@ -1416,22 +1354,20 @@ func TestRenderOpenMeldsAnkanKeepsMarkerAsPrefix(t *testing.T) {
 		},
 	})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
-	out := strings.Join(m.renderMelds(game.SeatSouth), " ")
+	m := NewWithGame(HanziRenderer{}, g)
+	out := m.renderMelds(game.SeatSouth)[0]
 
-	r := UnicodeRenderer{}
-	eastGlyph := strings.Join(r.Tile(tile.Tile{ID: tile.EastWind}), "\n")
-
-	idxMarker := strings.Index(out, "[A]")
-	idxFirstEast := strings.Index(out, eastGlyph)
-	if idxMarker < 0 || idxFirstEast < 0 {
-		t.Fatalf("expected [A] and East tile in output. Output:\n%s", out)
+	marker := places(out, "[A]")
+	east := smallTiles(out, m.renderer, tile.New(tile.EastWind))
+	if len(marker) != 1 || len(east) != 4 {
+		t.Fatalf("%d [A] markers and %d East tiles, want 1 and 4. Output:\n%s",
+			len(marker), len(east), out)
 	}
-	if idxMarker >= idxFirstEast {
+	if marker[0].col >= east[0].col {
 		t.Errorf(
 			"[A] should precede the first ankan tile (no called tile to point at). "+
 				"Got [A]=%d, first East=%d. Output:\n%s",
-			idxMarker, idxFirstEast, out,
+			marker[0].col, east[0].col, out,
 		)
 	}
 }
@@ -1522,7 +1458,7 @@ func TestEndPanelRonRevealsHandsAndYakuBreakdown(t *testing.T) {
 		},
 	}})
 
-	model := NewWithMatch(UnicodeRenderer{}, m)
+	model := NewWithMatch(HanziRenderer{}, m)
 	updated, _ := model.Update(BotTickMsg{})
 	mu := updated.(Model)
 	view := mu.View().Content
@@ -1559,9 +1495,7 @@ func TestEndPanelRonRevealsHandsAndYakuBreakdown(t *testing.T) {
 		t.Errorf("end panel missing footer terminator. View:\n%s", view)
 	}
 
-	// Every seat's concealed hand should be face-up. Probe one tile per seat
-	// (using glyph from the test renderer).
-	r := UnicodeRenderer{}
+	// Every seat's concealed hand should be face-up. Probe one tile per seat.
 	probes := []struct {
 		seat string
 		tile tile.Tile
@@ -1571,22 +1505,20 @@ func TestEndPanelRonRevealsHandsAndYakuBreakdown(t *testing.T) {
 		{"North", tile.Tile{ID: tile.NorthWind}},
 	}
 	for _, p := range probes {
-		glyph := strings.Join(r.Tile(p.tile), "\n")
-		if !strings.Contains(view, glyph) {
-			t.Errorf("end panel does not reveal %s's hand (missing glyph %q). View:\n%s",
-				p.seat, glyph, view)
+		if len(handTiles(view, mu.renderer, p.tile)) == 0 {
+			t.Errorf("end panel does not reveal %s's hand (no %s). View:\n%s",
+				p.seat, p.tile, view)
 		}
 	}
 }
 
 // TestEndPanelRonWinningTileIsHighlighted asserts the winning tile in the
-// winner's hand row is bold (ANSI \x1b[1m) and that the winner's row begins
+// winner's hand row is the only selected one and that the winner's row begins
 // with "WIN ".
 func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
-	// Plant non-P5 hands on East/West/North so the first P5 glyph in the
-	// rendered view is the winner's (highlighted) tile in South's row.
+	// Only South has any 5p.
 	mTiles := []tile.Tile{
 		{ID: tile.M1},
 		{ID: tile.M2},
@@ -1647,24 +1579,15 @@ func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
 		},
 	}})
 
-	model := NewWithMatch(UnicodeRenderer{}, m)
+	model := NewWithMatch(HanziRenderer{}, m)
 	updated, _ := model.Update(BotTickMsg{})
 	mu := updated.(Model)
 	view := mu.View().Content
 
-	// focusedTileStyle uses Bold(true) + Foreground(212) which lipgloss
-	// emits as the SGR sequence "\x1b[1;38;5;212m" — bold + 256-color fg.
-	// The presence of this exact prefix immediately before the winning
-	// glyph in the winner's row is the highlight signal.
-	const focusedSGR = "\x1b[1;38;5;212m"
-	winGlyph := strings.Join(UnicodeRenderer{}.Tile(tile.Tile{ID: tile.P5}), "\n")
-
-	row := lineWith(t, view, "WIN ")
-	if !strings.HasPrefix(plain(row), "WIN South (you) ") {
-		t.Errorf("the winner's row does not begin with WIN South (you): %q", row)
-	}
-	if n := strings.Count(row, focusedSGR); n != 1 || !strings.Contains(row, focusedSGR+winGlyph) {
-		t.Errorf("want only the winning %s highlighted in the winner's row: %q", winGlyph, row)
+	at := wantOnlySelected(t, view, tile.New(tile.P5))
+	row := strings.Split(plain(view), "\n")[at.row]
+	if !strings.HasPrefix(row, "WIN South (you) ") {
+		t.Errorf("the row of the winning tile does not begin with WIN South (you): %q", row)
 	}
 }
 
@@ -1677,7 +1600,7 @@ func TestEndPanelFooterReplacesActionFooter(t *testing.T) {
 	cur.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRyuukyoku{
 		TenpaiPlayers: []game.Seat{game.SeatSouth},
 	}})
-	model := NewWithMatch(UnicodeRenderer{}, m)
+	model := NewWithMatch(HanziRenderer{}, m)
 	updated, _ := model.Update(BotTickMsg{})
 	mu := updated.(Model)
 	view := mu.View().Content
@@ -1745,7 +1668,7 @@ func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 				TenpaiPlayers: c.tenpai,
 			}})
 
-			model := NewWithMatch(UnicodeRenderer{}, m)
+			model := NewWithMatch(HanziRenderer{}, m)
 			updated, _ := model.Update(BotTickMsg{})
 			mu := updated.(Model)
 			view := mu.View().Content
@@ -1832,7 +1755,7 @@ func TestEndPanelTsumoRevealsHandsAndYakuBreakdown(t *testing.T) {
 		},
 	}})
 
-	model := NewWithMatch(UnicodeRenderer{}, m)
+	model := NewWithMatch(HanziRenderer{}, m)
 	updated, _ := model.Update(BotTickMsg{})
 	mu := updated.(Model)
 	view := mu.View().Content
@@ -1880,7 +1803,7 @@ func TestEndPanelRonChankanLabelsHeader(t *testing.T) {
 		},
 	}})
 
-	model := NewWithMatch(UnicodeRenderer{}, m)
+	model := NewWithMatch(HanziRenderer{}, m)
 	updated, _ := model.Update(BotTickMsg{})
 	mu := updated.(Model)
 	view := mu.View().Content
@@ -1903,21 +1826,11 @@ func TestEndPanelRonChankanLabelsHeader(t *testing.T) {
 // TestFloorTierFitsWorstCaseLayout exercises the Floor tier at its minimum
 // terminal size with a worst-case fixture — full hands on every seat, two
 // open melds on the human, max-cap ponds — and verifies that no rendered
-// line exceeds the terminal width. Run for both Unicode mode (60×20) and
-// ascii mode (64×24) so any regression in either floor surfaces here.
+// line exceeds the terminal width.
 func TestFloorTierFitsWorstCaseLayout(t *testing.T) {
-	cases := []struct {
-		name     string
-		ascii    bool
-		width    int
-		height   int
-		renderer Renderer
-	}{
-		{"unicode floor 60x20", false, 60, 20, UnicodeRenderer{}},
-		{"ascii floor 64x24", true, 64, 24, ASCIIRenderer{}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	const width, height = 64, 24
+	for _, renderer := range renderers {
+		t.Run(fmt.Sprintf("%T", renderer), func(t *testing.T) {
 			gm := game.NewMatch(7)
 			cur := gm.CurrentGame()
 			fullHand := []tile.Tile{
@@ -1951,23 +1864,22 @@ func TestFloorTierFitsWorstCaseLayout(t *testing.T) {
 				From:  game.SeatWest,
 			})
 
-			model := NewWithMatch(tc.renderer, gm)
-			updated, _ := model.Update(tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+			model := NewWithMatch(renderer, gm)
+			updated, _ := model.Update(tea.WindowSizeMsg{Width: width, Height: height})
 			mu := updated.(Model)
 			if tier := mu.tier(); tier != TierFloor {
-				t.Fatalf("expected TierFloor at %dx%d (ascii=%v), got %v",
-					tc.width, tc.height, tc.ascii, tier)
+				t.Fatalf("expected TierFloor at %dx%d, got %v", width, height, tier)
 			}
 			view := mu.View().Content
 			if strings.Contains(view, "Terminal too small") {
 				t.Fatalf("Floor at %dx%d should render layout, not too-small notice. View:\n%s",
-					tc.width, tc.height, view)
+					width, height, view)
 			}
 			for line := range strings.SplitSeq(view, "\n") {
-				if w := lipgloss.Width(line); w > tc.width {
+				if w := lipgloss.Width(line); w > width {
 					t.Errorf(
 						"Floor tier rendered line wider than terminal width %d (got %d). Line: %q",
-						tc.width, w, line,
+						width, w, line,
 					)
 				}
 			}
@@ -2074,7 +1986,7 @@ func TestEndPanelMaxTierFitsFourteenTileHandsWithMelds(t *testing.T) {
 		},
 	}})
 
-	model := NewWithMatch(UnicodeRenderer{}, m)
+	model := NewWithMatch(HanziRenderer{}, m)
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	model = updated.(Model)
 	updated, _ = model.Update(BotTickMsg{})
@@ -2108,7 +2020,7 @@ func TestEndPanelMaxTierFitsFourteenTileHandsWithMelds(t *testing.T) {
 // with no blank line in place of the melds.
 func TestOpponentZonesUnchangedWithZeroMelds(t *testing.T) {
 	m := game.NewMatch(7)
-	model := NewWithMatch(UnicodeRenderer{}, m)
+	model := NewWithMatch(HanziRenderer{}, m)
 
 	// With zero melds on each opponent, the zone output must NOT contain
 	// a doubled-newline pattern between label and pond/back-row that
@@ -2172,24 +2084,23 @@ func TestOpponentZonesIncludeMelds(t *testing.T) {
 				},
 				From: c.fromSeat,
 			})
-			model := NewWithMatch(UnicodeRenderer{}, m)
+			model := NewWithMatch(HanziRenderer{}, m)
 			view := model.View().Content
 
-			r := UnicodeRenderer{}
-			meldGlyph := strings.Join(r.Tile(tile.Tile{ID: c.meldTileID}), "\n")
-
-			labelIdx := strings.Index(view, c.seatLabel)
-			if labelIdx < 0 {
-				t.Fatalf("seat label %q missing from view. View:\n%s", c.seatLabel, view)
+			label, marker := places(view, c.seatLabel), places(view, c.fromMarker)
+			if len(label) != 1 || len(marker) != 1 {
+				t.Fatalf("%d seat labels %q and %d markers %q, want 1 of each. View:\n%s",
+					len(label), c.seatLabel, len(marker), c.fromMarker, view)
 			}
-			meldIdx := strings.Index(view[labelIdx:], meldGlyph)
-			if meldIdx < 0 {
-				t.Fatalf("meld glyph not found AFTER seat label. View:\n%s", view)
+			if marker[0].row <= label[0].row {
+				t.Errorf("the meld is not below the seat label. View:\n%s", view)
 			}
-			markerIdx := strings.Index(view[labelIdx:], c.fromMarker)
-			if markerIdx < 0 {
-				t.Fatalf("seat-source marker %q missing AFTER label. View:\n%s",
-					c.fromMarker, view)
+			shown := smallTiles(view, model.renderer, tile.New(c.meldTileID))
+			for i := range 3 {
+				want := place{marker[0].row, marker[0].col + len(c.fromMarker) + i*tileWidth}
+				if !slices.Contains(shown, want) {
+					t.Errorf("tile %d of the meld is not beside the marker. View:\n%s", i, view)
+				}
 			}
 		})
 	}
@@ -2297,7 +2208,7 @@ func TestHumanKanLegalAcrossStates(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			g := c.setup()
-			m := NewWithGame(UnicodeRenderer{}, g)
+			m := NewWithGame(HanziRenderer{}, g)
 			if got := humanKanLegal(m); got != c.wantLegal {
 				t.Errorf("humanKanLegal() = %v, want %v", got, c.wantLegal)
 			}
@@ -2328,7 +2239,7 @@ func TestActionFooterKLiveWhenAnkanEligible(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	footer := m.renderFooter()
 	live := liveKeyStyle.Render("K Kan")
 	greyed := greyedKeyStyle.Render("K Kan")
@@ -2363,7 +2274,7 @@ func TestActionFooterKGreyedWhenIneligible(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	footer := m.renderFooter()
 	live := liveKeyStyle.Render("K Kan")
 	greyed := greyedKeyStyle.Render("K Kan")
@@ -2402,7 +2313,7 @@ func TestHandleKanDeclaresAnkan(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	m = m.handleKan()
 
 	if m.ackText != "ankan declared" {
@@ -2441,7 +2352,7 @@ func TestHandleKanDeclaresShouminkan(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	m = m.handleKan()
 
 	if m.ackText != "shouminkan declared" {
@@ -2484,7 +2395,7 @@ func TestHandleKanDeclaresMinkan(t *testing.T) {
 		Discarder: game.SeatEast,
 	})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	m = m.handleKan()
 
 	if _, stillClaims := m.game.State().(game.StateAwaitingClaims); stillClaims {
@@ -2519,7 +2430,7 @@ func TestHandleKanGreyedDuringRiichi(t *testing.T) {
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 	g.SetTestRiichiDeclared(game.SeatSouth, true)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	m = m.handleKan()
 
 	if m.ackText != "kan: not allowed during riichi" {
@@ -2538,19 +2449,19 @@ func TestHandleKanGreyedDuringRiichi(t *testing.T) {
 // produces an empty string, so the layout stays the same without melds.
 func TestRenderOpponentMeldsZeroMeldCase(t *testing.T) {
 	g := game.New(7)
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 
 	for _, seat := range []game.Seat{game.SeatEast, game.SeatNorth, game.SeatWest} {
-		if got := m.renderOpponentMelds(seat, defaultKamiZoneWidth); got != "" {
+		if got := m.renderOpponentMelds(seat, defaultSideZoneWidth); got != "" {
 			t.Errorf("renderOpponentMelds(%v, %d) with no melds = %q, want empty",
-				seat, defaultKamiZoneWidth, got)
+				seat, defaultSideZoneWidth, got)
 		}
 	}
 }
 
 // TestRenderOpponentMeldsFitsOnOneLine asserts that a seat with one pon
-// returns a single-line block whose width fits within the zone budget and
-// contains the expected glyph + seat-source marker.
+// returns one line of tiles whose width fits within the zone budget and
+// contains the expected tiles + seat-source marker.
 func TestRenderOpponentMeldsFitsOnOneLine(t *testing.T) {
 	g := game.New(7)
 	g.SetTestMeld(game.SeatEast, game.Meld{
@@ -2558,20 +2469,18 @@ func TestRenderOpponentMeldsFitsOnOneLine(t *testing.T) {
 		Tiles: []tile.Tile{{ID: tile.P5}, {ID: tile.P5}, {ID: tile.P5}},
 		From:  game.SeatSouth,
 	})
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 
-	out := m.renderOpponentMelds(game.SeatEast, defaultKamiZoneWidth)
-	if strings.Contains(out, "\n") {
-		t.Errorf("expected single-line output for 1 pon; got multi-line:\n%s", out)
+	out := m.renderOpponentMelds(game.SeatEast, defaultSideZoneWidth)
+	if h := lipgloss.Height(out); h != 1 {
+		t.Errorf("1 pon is %d rows high, want 1:\n%s", h, out)
 	}
-	if w := lipgloss.Width(out); w > defaultKamiZoneWidth {
+	if w := lipgloss.Width(out); w > defaultSideZoneWidth {
 		t.Errorf("rendered width %d exceeds zone width %d. Output: %q",
-			w, defaultKamiZoneWidth, out)
+			w, defaultSideZoneWidth, out)
 	}
-	r := UnicodeRenderer{}
-	p5Glyph := strings.Join(r.Tile(tile.Tile{ID: tile.P5}), "\n")
-	if !strings.Contains(out, p5Glyph) {
-		t.Errorf("output missing 5p glyph. Output: %q", out)
+	if n := len(smallTiles(out, m.renderer, tile.New(tile.P5))); n != 3 {
+		t.Errorf("output shows %d of the three 5p:\n%s", n, out)
 	}
 	if !strings.Contains(out, "[S]") {
 		t.Errorf("output missing [S] marker. Output: %q", out)
@@ -2593,24 +2502,23 @@ func TestRenderOpponentMeldsWrapsWhenTooWide(t *testing.T) {
 		Tiles: []tile.Tile{{ID: tile.M1}, {ID: tile.M1}, {ID: tile.M1}},
 		From:  game.SeatWest,
 	})
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 
-	out := m.renderOpponentMelds(game.SeatEast, defaultKamiZoneWidth)
+	out := m.renderOpponentMelds(game.SeatEast, defaultSideZoneWidth)
 	lines := strings.Split(out, "\n")
 	if len(lines) != 2 {
-		t.Fatalf("expected 2 lines after wrap; got %d. Output:\n%s", len(lines), out)
+		t.Fatalf("%d rows after wrap, want 2 lines of tiles. Output:\n%s", len(lines), out)
 	}
 	for i, line := range lines {
-		if w := lipgloss.Width(line); w > defaultKamiZoneWidth {
+		if w := lipgloss.Width(line); w > defaultSideZoneWidth {
 			t.Errorf("line %d width %d exceeds zone width %d. Line: %q",
-				i, w, defaultKamiZoneWidth, line)
+				i, w, defaultSideZoneWidth, line)
 		}
 	}
 }
 
-// TestRenderOpponentMeldsTruncatesWithKMore asserts that 4 ankans on a
-// 20-col zone overflow even the 2-line wrap and produce a `+K more`
-// suffix on a third line.
+// TestRenderOpponentMeldsTruncatesWithKMore asserts that 4 ankans overflow even
+// the 2-line wrap of a side zone and produce a `+K more` suffix on a third line.
 func TestRenderOpponentMeldsTruncatesWithKMore(t *testing.T) {
 	g := game.New(7)
 	for _, id := range []uint8{tile.EastWind, tile.SouthWind, tile.WestWind, tile.NorthWind} {
@@ -2620,17 +2528,15 @@ func TestRenderOpponentMeldsTruncatesWithKMore(t *testing.T) {
 			Tiles:   []tile.Tile{{ID: id}, {ID: id}, {ID: id}, {ID: id}},
 		})
 	}
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 
-	out := m.renderOpponentMelds(game.SeatEast, defaultKamiZoneWidth)
+	out := m.renderOpponentMelds(game.SeatEast, defaultSideZoneWidth)
 	lines := strings.Split(out, "\n")
 	if len(lines) != 3 {
-		t.Fatalf("expected 3 lines (2 ankans + +K more); got %d. Output:\n%s",
-			len(lines), out)
+		t.Fatalf("%d rows, want 2 lines of tiles and +K more. Output:\n%s", len(lines), out)
 	}
-	last := lines[len(lines)-1]
-	if !strings.Contains(last, "+") || !strings.Contains(last, "more") {
-		t.Errorf("third line missing `+K more` suffix. Line: %q", last)
+	if last := plain(lines[len(lines)-1]); !strings.HasPrefix(last, "+2 more") {
+		t.Errorf("the last row is %q, want +2 more", last)
 	}
 }
 
@@ -2654,39 +2560,39 @@ func TestRenderMeldsRendersCorrectSeatMelds(t *testing.T) {
 		},
 	})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 
-	r := UnicodeRenderer{}
-	m1Glyph := strings.Join(r.Tile(tile.Tile{ID: tile.M1}), "\n")
-	eastGlyph := strings.Join(r.Tile(tile.Tile{ID: tile.EastWind}), "\n")
-
-	eastOut := strings.Join(m.renderMelds(game.SeatEast), " ")
-	if !strings.Contains(eastOut, m1Glyph) {
-		t.Errorf("renderMelds(SeatEast) missing 1m glyph. Output:\n%s", eastOut)
+	count := func(melds []string, id uint8) int {
+		return len(smallTiles(strings.Join(melds, "\n"), m.renderer, tile.New(id)))
 	}
-	if !strings.Contains(eastOut, "[S]") {
+
+	eastMelds := m.renderMelds(game.SeatEast)
+	if n := count(eastMelds, tile.M1); n != 3 {
+		t.Errorf("renderMelds(SeatEast) shows %d of the three 1m. Output:\n%s", n, eastMelds)
+	}
+	if !strings.Contains(eastMelds[0], "[S]") {
 		t.Errorf(
 			"renderMelds(SeatEast) missing [S] marker (called from South). Output:\n%s",
-			eastOut,
+			eastMelds,
 		)
 	}
 
-	northOut := strings.Join(m.renderMelds(game.SeatNorth), " ")
-	if !strings.Contains(northOut, eastGlyph) {
-		t.Errorf("renderMelds(SeatNorth) missing EastWind glyph. Output:\n%s", northOut)
+	northMelds := m.renderMelds(game.SeatNorth)
+	if n := count(northMelds, tile.EastWind); n != 4 {
+		t.Errorf("renderMelds(SeatNorth) shows %d of the four East. Output:\n%s", n, northMelds)
 	}
-	if !strings.Contains(northOut, "[A]") {
+	if !strings.Contains(northMelds[0], "[A]") {
 		t.Errorf(
 			"renderMelds(SeatNorth) missing [A] marker for ankan. Output:\n%s",
-			northOut,
+			northMelds,
 		)
 	}
 
 	// Cross-seat isolation: SeatEast's output must NOT contain SeatNorth's tiles.
-	if strings.Contains(eastOut, eastGlyph) {
+	if n := count(eastMelds, tile.EastWind); n != 0 {
 		t.Errorf(
 			"renderMelds(SeatEast) leaked SeatNorth's EastWind tiles. Output:\n%s",
-			eastOut,
+			eastMelds,
 		)
 	}
 }
@@ -2716,12 +2622,13 @@ func TestRenderHandWrapsMeldsWhenRowExceeds80Columns(t *testing.T) {
 		})
 	}
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	out := m.renderHand()
 
-	if !strings.Contains(out, "\n") {
+	east := smallTiles(out, m.renderer, tile.New(tile.EastWind))
+	if len(east) != 4 || east[0].row <= handRows {
 		t.Fatalf(
-			"renderHand with 4 ankans + 13 concealed should wrap onto a second line. Output:\n%s",
+			"renderHand with 4 ankans + 13 concealed should put the ankans below the hand, after an empty row. Output:\n%s",
 			out,
 		)
 	}
@@ -2764,7 +2671,7 @@ func TestBotTickDuringHumanDiscardDoesNotAutoDiscard(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	preHandLen := len(m.Hand())
 	prePondLen := len(m.Pond(HumanSeat))
 

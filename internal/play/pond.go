@@ -15,22 +15,6 @@ import (
 // but the visible cap stays at 12 by design.
 const pondMaxVisibleTiles = 12
 
-// pondTileRenderer is the subset of Renderer used for pond tiles. Unicode
-// renderer's 1-row glyph form is used directly; ASCII boxed renderer is
-// substituted with ASCIIPondRenderer for the compact 1-row form.
-type pondTileRenderer interface {
-	Tile(t tile.Tile) []string
-}
-
-// pondRendererFor returns the pond-specific renderer compatible with `r`:
-// Unicode passes through (already 1-row); ASCII boxed routes to compact.
-func pondRendererFor(r Renderer) pondTileRenderer {
-	if _, ok := r.(ASCIIRenderer); ok {
-		return ASCIIPondRenderer{}
-	}
-	return r
-}
-
 // renderPondZone formats a per-seat discard zone: up to pondMaxVisibleTiles
 // most-recent discards in `tilesPerRow`-wide sub-rows. Older discards scroll
 // off the top with a `+N earlier` indicator, which goes in front of the tiles
@@ -39,8 +23,6 @@ func pondRendererFor(r Renderer) pondTileRenderer {
 // The caller derives `tilesPerRow` from the layout tier, so that pond density
 // scales with it.
 func renderPondZone(discards []tile.Tile, r Renderer, tilesPerRow int) string {
-	pr := pondRendererFor(r)
-
 	var lines []string
 
 	overflow := 0
@@ -59,7 +41,7 @@ func renderPondZone(discards []tile.Tile, r Renderer, tilesPerRow int) string {
 		row := visible[start:end]
 		cells := make([]string, len(row))
 		for i, t := range row {
-			cells[i] = pr.Tile(t)[0]
+			cells[i] = r.SmallTile(t)
 		}
 		lines = append(lines, strings.Join(cells, ""))
 	}

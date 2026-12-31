@@ -101,16 +101,16 @@ func TestDemoEndShowsEveryYakuOnASmallTerminal(t *testing.T) {
 			if err := setupDemoEnd(m, kind); err != nil {
 				t.Fatal(err)
 			}
-			model, _ := play.NewWithMatch(play.UnicodeRenderer{}, m).
-				Update(tea.WindowSizeMsg{Width: 60, Height: 20})
+			model, _ := play.NewWithMatch(play.HanziRenderer{}, m).
+				Update(tea.WindowSizeMsg{Width: 64, Height: 24})
 			screen := model.View().Content
 			for _, yaku := range want {
 				if !strings.Contains(screen, yaku) {
 					t.Errorf("no %q on the panel:\n%s", yaku, screen)
 				}
 			}
-			if w, h := lipgloss.Size(screen); w > 60 || h > 20 {
-				t.Errorf("the panel is %dx%d, want at most 60x20", w, h)
+			if w, h := lipgloss.Size(screen); w > 64 || h > 24 {
+				t.Errorf("the panel is %dx%d, want at most 64x24", w, h)
 			}
 		})
 	}

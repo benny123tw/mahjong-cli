@@ -2,6 +2,8 @@ package play
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,13 +30,13 @@ func (s screenSize) String() string {
 
 // screenSizes has the smallest terminal of each tier.
 var screenSizes = []screenSize{
-	{UnicodeRenderer{}, 60, 20},
+	{HanziRenderer{}, 64, 24},
 	{ASCIIRenderer{}, 64, 24},
-	{UnicodeRenderer{}, 80, 24},
+	{HanziRenderer{}, 80, 24},
 	{ASCIIRenderer{}, 80, 24},
-	{UnicodeRenderer{}, 100, 30},
+	{HanziRenderer{}, 100, 30},
 	{ASCIIRenderer{}, 100, 30},
-	{UnicodeRenderer{}, 120, 36},
+	{HanziRenderer{}, 120, 36},
 	{ASCIIRenderer{}, 120, 36},
 }
 
@@ -88,12 +90,102 @@ func wantShown(t *testing.T, screen, text string, n int) {
 	}
 }
 
-// face is how the renderer writes a tile, without the box.
-func face(r Renderer, t tile.Tile) string {
+// handForm is the text of a tile in a hand.
+func handForm(r Renderer, x tile.Tile) string {
 	if _, ok := r.(ASCIIRenderer); ok {
-		return t.String()
+		return "┌──┐\n│" + x.String() + "│\n└──┘"
 	}
-	return strings.TrimSpace(r.Tile(t)[0])
+	edge, _ := cardEdges()
+	if x.IsHonor() {
+		return edge + honorName(x) + " \n" + edge + "   "
+	}
+	number := string([]rune("一二三四五六七八九")[x.Rank()-1])
+	return edge + number + " \n" + edge + suitName(x) + " "
+}
+
+// smallForm is the text of a tile in a pond.
+func smallForm(r Renderer, x tile.Tile) string {
+	if _, ok := r.(ASCIIRenderer); ok {
+		return "[" + x.String() + "]"
+	}
+	edge, _ := cardEdges()
+	if x.IsHonor() {
+		return edge + honorName(x) + " "
+	}
+	return fmt.Sprintf("%s%d%s", edge, x.Rank(), suitName(x))
+}
+
+// wideSetting is the variable for terminals that draw ambiguous characters, such
+// as ▏, two columns wide.
+const wideSetting = "RUNEWIDTH_EASTASIAN"
+
+// cardEdges are the left edges of a card and of a selected card.
+func cardEdges() (edge, selected string) {
+	if os.Getenv(wideSetting) == "1" {
+		return "|", ">"
+	}
+	return "▏", "▌"
+}
+
+func honorName(x tile.Tile) string { return string([]rune("東南西北白發中")[x.Rank()-1]) }
+func suitName(x tile.Tile) string  { return string([]rune("萬筒索")[x.Suit()]) }
+
+type place struct{ row, col int }
+
+// places returns where the screen shows the block. Every row of the block has to
+// be there, one below the other in the same columns.
+func places(screen, block string) []place {
+	rows, want := strings.Split(plain(screen), "\n"), strings.Split(block, "\n")
+	var found []place
+	for y, row := range rows {
+		for x := range row {
+			if !strings.HasPrefix(row[x:], want[0]) {
+				continue
+			}
+			col := lipgloss.Width(row[:x])
+			if showsAt(rows[y:], want, col) {
+				found = append(found, place{y, col})
+			}
+		}
+	}
+	return found
+}
+
+func showsAt(rows, want []string, col int) bool {
+	for i, text := range want {
+		if i >= len(rows) || !strings.HasPrefix(fromColumn(rows[i], col), text) {
+			return false
+		}
+	}
+	return true
+}
+
+// fromColumn returns the part of a row that starts in the column, or "" when no
+// character starts there.
+func fromColumn(row string, col int) string {
+	for i, r := range row {
+		if col == 0 {
+			return row[i:]
+		}
+		col -= lipgloss.Width(string(r))
+	}
+	return ""
+}
+
+// handTiles returns where the screen shows a tile in the hand form, selected or
+// not.
+func handTiles(screen string, r Renderer, x tile.Tile) []place {
+	edge, selected := cardEdges()
+	return places(strings.ReplaceAll(screen, selected, edge), handForm(r, x))
+}
+
+// smallTiles returns where the screen shows a tile in the small form. The first
+// row of an honor in a hand looks the same and does not count.
+func smallTiles(screen string, r Renderer, x tile.Tile) []place {
+	inHand := handTiles(screen, r, x)
+	return slices.DeleteFunc(places(screen, smallForm(r, x)), func(p place) bool {
+		return slices.Contains(inHand, p)
+	})
 }
 
 // meldSets are examples of the melds that a seat can have.
@@ -125,6 +217,25 @@ func fives(melds []game.Meld) int {
 	return n
 }
 
+// wantFives checks that the melds on the screen show at least n of the 5p, in
+// one form or the other.
+func wantFives(t *testing.T, screen string, r Renderer, n int) {
+	t.Helper()
+	five := tile.New(tile.P5)
+	got := len(handTiles(screen, r, five)) + len(smallTiles(screen, r, five))
+	if got < n {
+		t.Errorf("%d 5p in melds, want at least %d", got, n)
+	}
+}
+
+func countTiles(tiles []tile.Tile) map[tile.Tile]int {
+	counts := map[tile.Tile]int{}
+	for _, x := range tiles {
+		counts[x]++
+	}
+	return counts
+}
+
 // TestCentreKeepsAGapBeforeTheRightSeat covers the widest text of each row.
 func TestCentreKeepsAGapBeforeTheRightSeat(t *testing.T) {
 	for _, size := range screenSizes {
@@ -144,7 +255,7 @@ func TestCentreKeepsAGapBeforeTheRightSeat(t *testing.T) {
 			updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
 			m = updated.(Model)
 			centre := ansiStyle.ReplaceAllString(m.renderCentreInfo(), "")
-			_, width, _ := m.zones()
+			_, width := m.zones()
 			for line := range strings.SplitSeq(centre, "\n") {
 				if w := lipgloss.Width(line); w != width || !strings.HasSuffix(line, " ") {
 					t.Errorf("%d of %d columns, without a gap at the end: %q", w, width, line)
@@ -194,30 +305,43 @@ func TestPlayLayoutFitsLateInAHand(t *testing.T) {
 			if name == "closed" {
 				wantShown(t, screen, ansiStyle.ReplaceAllString(m.badge("riichi"), ""), 4)
 			}
-			want := map[string]int{}
-			for _, h := range held {
-				want[face(size.renderer, h)]++
+			for x, n := range countTiles(held) {
+				if got := len(handTiles(screen, size.renderer, x)); got != n {
+					t.Errorf("%d %s in hands, want %d", got, x, n)
+				}
 			}
-			for _, d := range tiles(t, discards)[1:] {
-				want[face(size.renderer, d)] += 4
-			}
-			for f, n := range want {
-				wantShown(t, screen, f, n)
+			for x, n := range countTiles(tiles(t, discards)[1:]) {
+				// The melds have some of these tiles too.
+				if got := len(smallTiles(screen, size.renderer, x)); got < 4*n {
+					t.Errorf("%d %s in ponds, want at least %d", got, x, 4*n)
+				}
 			}
 			seats := 4
 			if len(melds) > 2 {
 				seats = 1 // the other seats fold some of them
 			}
-			wantShown(
-				t,
-				screen,
-				face(size.renderer, tile.Tile{ID: tile.P5}),
-				seats*fives(melds),
-			)
+			wantFives(t, screen, size.renderer, seats*fives(melds))
 			if t.Failed() {
 				t.Log("\n" + screen)
 			}
 		})
+	}
+}
+
+// TestCardsFitWithWideAmbiguousCharacters runs the two tests around it in a new
+// process, because lipgloss reads the setting only when the program starts.
+func TestCardsFitWithWideAmbiguousCharacters(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.v",
+		"-test.run=^(TestPlayLayoutFitsLateInAHand|TestEndPanelFitsTheTerminal)$/HanziRenderer")
+	cmd.Env = append(os.Environ(), wideSetting+"=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, name := range []string{"TestPlayLayoutFitsLateInAHand", "TestEndPanelFitsTheTerminal"} {
+		if !strings.Contains(string(out), "--- PASS: "+name+"/play.HanziRenderer/64x24") {
+			t.Errorf("%s did not run for the cards", name)
+		}
 	}
 }
 
@@ -283,22 +407,16 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 					wantShown(t, screen, points, 1)
 				}
 				wantShown(t, screen, humanMark, 2)
-				want := map[string]int{}
-				for _, h := range concealed[3*len(melds):] {
-					want[face(size.renderer, h)] += 4
+				for x, n := range countTiles(concealed[3*len(melds):]) {
+					n *= 4
+					if x == win && kind != "ryuukyoku" {
+						n++
+					}
+					if got := len(handTiles(screen, size.renderer, x)); got != n {
+						t.Errorf("%d %s in hands, want %d", got, x, n)
+					}
 				}
-				if kind != "ryuukyoku" {
-					want[face(size.renderer, win)]++
-				}
-				for f, n := range want {
-					wantShown(t, screen, f, n)
-				}
-				wantShown(
-					t,
-					screen,
-					face(size.renderer, tile.Tile{ID: tile.P5}),
-					4*fives(melds),
-				)
+				wantFives(t, screen, size.renderer, 4*fives(melds))
 				if kind == "ryuukyoku" {
 					wantShown(t, screen, "tenpai", 2)
 					wantShown(t, screen, "noten", 2)

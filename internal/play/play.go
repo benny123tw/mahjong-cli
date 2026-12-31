@@ -2,7 +2,7 @@
 //
 // Layout split:
 //   - play.go      — Model, Init, Update, View
-//   - render.go    — Renderer interface plus Unicode and ASCII implementations
+//   - render.go    — Renderer interface plus the Chinese and ASCII tiles
 //   - pond.go      — per-seat discard zone rendering
 //   - keys.go      — Key bindings shown in the action footer
 //   - kan_keys.go  — the K key
@@ -38,8 +38,7 @@ type BotTickMsg struct{}
 
 // Layout sizing is breakpoint-derived (see layout.go: tierFor, zoneWidths,
 // pondTilesPerRow, minSize). Per-zone column budgets and pond density scale
-// with the active tier; the canonical Default tier reproduces the legacy
-// 80×24 layout byte-for-byte.
+// with the active tier.
 
 // HumanSeat is the seat the human player occupies. Hard-coded to South for
 // v1; future changes can let users pick.
@@ -73,8 +72,8 @@ type Model struct {
 	ackText string
 
 	// tight is set only while fit draws a screen that is too large for the
-	// terminal. The human's and the toimen's ponds then take one row each,
-	// ASCII melds lose their boxes, the labels beside boxed hands are stacked,
+	// terminal. The human's and the toimen's ponds then take one row each, boxed
+	// melds lose their boxes, the labels beside the hands of the end panel are stacked,
 	// and empty rows are dropped as needed.
 	tight bool
 }
@@ -604,14 +603,12 @@ func (m Model) RenderCallFooter() string {
 }
 
 func (m Model) View() tea.View {
-	ascii := m.isASCII()
 	if m.width > 0 {
-		if _, ok := tierFor(m.width, m.height, ascii); !ok {
-			minW, minH := minSize(ascii)
+		if _, ok := tierFor(m.width, m.height); !ok {
+			minW, minH := minSize()
 			notice := fmt.Sprintf(
-				"Terminal too small — need %d×%d, got %d×%d.\nResize the terminal and try again%s.",
+				"Terminal too small — need %d×%d, got %d×%d.\nResize the terminal and try again.",
 				minW, minH, m.width, m.height,
-				asciiSuggestion(ascii),
 			)
 			return tea.NewView(notice)
 		}
@@ -628,33 +625,14 @@ func (m Model) View() tea.View {
 	}
 
 	if m.width > 0 {
-		if tier, ok := tierFor(m.width, m.height, ascii); ok {
-			tierMinW, tierMinH := tierMinSize(tier, ascii)
+		if tier, ok := tierFor(m.width, m.height); ok {
+			tierMinW, tierMinH := tierMinSize(tier)
 			if m.width >= tierMinW && m.height >= tierMinH {
 				body = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, body)
 			}
 		}
 	}
 	return tea.NewView(body)
-}
-
-// asciiSuggestion returns the trailing clause appended to the "too small"
-// notice. In Unicode mode it suggests `--ascii` (which actually raises the
-// floor, but the user may not know the requirement). In `--ascii` mode there
-// is no smaller alternative, so the suggestion is omitted.
-func asciiSuggestion(ascii bool) string {
-	if ascii {
-		return ""
-	}
-	return ", or run with --ascii"
-}
-
-// isASCII reports whether the model's renderer is the ASCII boxed renderer.
-// Used by the layout-tier helpers to apply the raised --ascii floor and the
-// ascii-specific height minimums.
-func (m Model) isASCII() bool {
-	_, ok := m.renderer.(ASCIIRenderer)
-	return ok
 }
 
 // tier returns the active layout tier for the model. Falls back to
@@ -665,7 +643,7 @@ func (m Model) tier() Tier {
 	if m.width == 0 {
 		return TierDefault
 	}
-	tier, ok := tierFor(m.width, m.height, m.isASCII())
+	tier, ok := tierFor(m.width, m.height)
 	if !ok {
 		return TierDefault
 	}
@@ -923,7 +901,7 @@ func (m Model) widestFit(forms ...string) string {
 // Before the first WindowSizeMsg, it is the minimum width of the Default tier.
 func (m Model) screenWidth() int {
 	if m.width <= 0 {
-		w, _ := tierMinSize(TierDefault, m.isASCII())
+		w, _ := tierMinSize(TierDefault)
 		return w
 	}
 	return m.width
@@ -974,9 +952,8 @@ func (m Model) renderToimenRow() string {
 
 func (m Model) renderBackRow(count int) string {
 	cells := make([]string, count)
-	back := m.renderer.Back()
 	for i := range cells {
-		cells[i] = strings.Join(back, "\n")
+		cells[i] = m.renderer.Back()
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
 }
@@ -986,15 +963,14 @@ func (m Model) renderMidRow() string {
 	shimo := m.renderShimochaColumn()
 	centre := m.renderCentreInfo()
 
-	kamiW, _, shimoW := m.zones()
-	kamiStyled := lipgloss.NewStyle().Width(kamiW).Render(kami)
-	shimoStyled := lipgloss.NewStyle().Width(shimoW).Render(shimo)
-	return lipgloss.JoinHorizontal(lipgloss.Top, kamiStyled, centre, shimoStyled)
+	sideW, _ := m.zones()
+	side := lipgloss.NewStyle().Width(sideW)
+	return lipgloss.JoinHorizontal(lipgloss.Top, side.Render(kami), centre, side.Render(shimo))
 }
 
 // zones returns the column budgets of the middle row at the current size.
-func (m Model) zones() (kami, centre, shimo int) {
-	return zoneWidths(m.tier(), m.isASCII())
+func (m Model) zones() (side, centre int) {
+	return zoneWidths(m.tier())
 }
 
 // widePondTilesPerRow is the row length of the human's and the toimen's ponds.
@@ -1008,9 +984,9 @@ func (m Model) widePondTilesPerRow() int {
 }
 
 func (m Model) renderKamichaColumn() string {
-	kamiW, _, _ := m.zones()
-	label := m.sideHeading(game.SeatEast, "Kamicha", kamiW-1) // a gap before the centre
-	melds := m.renderOpponentMelds(game.SeatEast, kamiW)
+	sideW, _ := m.zones()
+	label := m.sideHeading(game.SeatEast, "Kamicha")
+	melds := m.renderOpponentMelds(game.SeatEast, sideW)
 	pond := renderPondZone(m.Pond(game.SeatEast), m.renderer, pondTilesPerRow(m.tier()))
 	parts := []string{label}
 	if melds != "" {
@@ -1023,9 +999,9 @@ func (m Model) renderKamichaColumn() string {
 }
 
 func (m Model) renderShimochaColumn() string {
-	_, _, shimoW := m.zones()
-	label := m.sideHeading(game.SeatWest, "Shimocha", shimoW)
-	melds := m.renderOpponentMelds(game.SeatWest, shimoW)
+	sideW, _ := m.zones()
+	label := m.sideHeading(game.SeatWest, "Shimocha")
+	melds := m.renderOpponentMelds(game.SeatWest, sideW)
 	pond := renderPondZone(m.Pond(game.SeatWest), m.renderer, pondTilesPerRow(m.tier()))
 	parts := []string{label}
 	if melds != "" {
@@ -1037,15 +1013,9 @@ func (m Model) renderShimochaColumn() string {
 	return strings.Join(parts, "\n")
 }
 
-// sideHeading renders the label of a seat beside the centre. In the zones of the
-// Floor tier, "South" and "North" fit only without the first dot.
-func (m Model) sideHeading(s game.Seat, place string, room int) string {
-	name := m.windName(s) + m.scoreSuffix(s)
-	label, short := place+" · "+name, place+" "+name
-	if lipgloss.Width(label) > room && lipgloss.Width(short) <= room {
-		label = short
-	}
-	return m.seatHeading(s, label)
+// sideHeading renders the label of a seat beside the centre.
+func (m Model) sideHeading(s game.Seat, place string) string {
+	return m.seatHeading(s, place+" · "+m.windName(s)+m.scoreSuffix(s))
 }
 
 func (m Model) renderCentreInfo() string {
@@ -1061,7 +1031,7 @@ func (m Model) renderCentreInfo() string {
 		honba = m.match.Honba()
 		humanScore = m.match.Scores()[HumanSeat]
 	}
-	_, centreW, _ := m.zones()
+	_, centreW := m.zones()
 	format := "Round: %s\nHonba:  %d\nWall:   %d\nDora:   %s\nYou:    %s · %d"
 	longest := lipgloss.Width("You:    South · 25000 [RIICHI]")
 	if centreW < longest {
@@ -1098,10 +1068,9 @@ func (m Model) seatHeading(s game.Seat, label string) string {
 	return heading
 }
 
-// badge renders a short warning: red "[TEXT]" in Unicode mode, plain "(text)" in
-// ASCII mode.
+// badge renders a short warning: red "[TEXT]", or plain "(text)" in ASCII mode.
 func (m Model) badge(text string) string {
-	if m.isASCII() {
+	if _, ascii := m.renderer.(ASCIIRenderer); ascii {
 		return "(" + text + ")"
 	}
 	return warningBadgeStyle.Render("[" + strings.ToUpper(text) + "]")
@@ -1121,25 +1090,19 @@ func (m Model) renderHand() string {
 	drawn := m.drawnTileIndex()
 	cells := make([]string, 0, len(tiles)+1)
 	for i, t := range tiles {
-		tileLines := m.renderer.Tile(t)
-		tileBlock := strings.Join(tileLines, "\n")
-		if i == m.cursor {
-			tileBlock = focusedTileStyle.Render(tileBlock)
-		}
 		// A gap of one tile sets the drawn tile apart from the sorted hand.
 		if i == drawn {
 			cells = append(cells, m.handGap())
 		}
-		cells = append(cells, tileBlock)
+		cells = append(cells, m.renderer.Tile(t, i == m.cursor))
 	}
 	concealed := lipgloss.JoinHorizontal(lipgloss.Top, cells...)
-	tierW, _ := tierMinSize(m.tier(), m.isASCII())
+	tierW, _ := tierMinSize(m.tier())
 	return m.addMelds(HumanSeat, concealed, m.handGap()+m.handGap(), tierW)
 }
 
 // addMelds puts the open melds of a seat to the right of its hand, or below it
-// when that is wider than width. Next to a boxed hand, melds without boxes can
-// use all three rows.
+// when that is wider than width. Small melds can use every row beside the hand.
 func (m Model) addMelds(seat game.Seat, hand, gap string, width int) string {
 	melds := m.renderMelds(seat)
 	if len(melds) == 0 {
@@ -1150,8 +1113,12 @@ func (m Model) addMelds(seat game.Seat, hand, gap string, width int) string {
 	if lipgloss.Width(beside) <= room && lipgloss.Height(beside) <= lipgloss.Height(hand) {
 		return lipgloss.JoinHorizontal(lipgloss.Top, hand, gap, beside)
 	}
-	below := pack(melds, m.handGap(), width)
-	return lipgloss.JoinVertical(lipgloss.Left, append([]string{hand}, below...)...)
+	rows := []string{hand}
+	if !m.renderer.Boxed() && !m.tight {
+		rows = append(rows, "")
+	}
+	rows = append(rows, pack(melds, m.handGap(), width)...)
+	return lipgloss.JoinVertical(lipgloss.Left, rows...)
 }
 
 // renderMelds renders each called meld (pon, chi, ankan, minkan, shouminkan) of
@@ -1173,12 +1140,12 @@ func (m Model) renderMelds(seat game.Seat) []string {
 
 // renderSingleMeld renders one open meld as a horizontally-joined block:
 // seat-source marker attached to the called tile (or as a meld-level
-// prefix for ankan), then the meld's tiles. In the tight form, ASCII tiles have
-// the one-row form of the ponds.
+// prefix for ankan), then the meld's tiles. Only boxed tiles have the hand form
+// here, and only when the screen is not tight.
 func (m Model) renderSingleMeld(meld game.Meld) string {
-	var renderer pondTileRenderer = m.renderer
-	if m.tight {
-		renderer = pondRendererFor(m.renderer)
+	draw := m.renderer.SmallTile
+	if m.renderer.Boxed() && !m.tight {
+		draw = func(t tile.Tile) string { return m.renderer.Tile(t, false) }
 	}
 	marker := m.openMeldMarker(meld)
 	calledIdx := calledTileIndex(meld)
@@ -1190,7 +1157,7 @@ func (m Model) renderSingleMeld(meld game.Meld) string {
 		if j == calledIdx {
 			parts = append(parts, lipgloss.NewStyle().Render(marker))
 		}
-		parts = append(parts, strings.Join(renderer.Tile(t), "\n"))
+		parts = append(parts, draw(t))
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, parts...)
 }
@@ -1272,7 +1239,7 @@ func (m Model) drawnTileIndex() int {
 // handGap returns a gap of one tile, the separator between the sorted main hand
 // and the drawn tile and between melds.
 func (m Model) handGap() string {
-	return strings.Repeat(" ", m.renderer.Width())
+	return strings.Repeat(" ", tileWidth)
 }
 
 func (m Model) renderFooter() string {
@@ -1310,11 +1277,11 @@ func (m Model) renderKeys(keys []KeyBinding, sep string) string {
 	return strings.Join(parts, sep)
 }
 
-// renderFuritenBadge returns the standalone furiten badge ("[FURITEN]" in
-// Unicode mode, "(furiten)" in ASCII mode) when the human is at tenpai AND
-// in furiten AND it's the human's own turn cycle. Returns empty string in
-// every other case. The call window handles its own furiten indicator via
-// the [R]on (furiten) Ron-button suffix.
+// renderFuritenBadge returns the standalone furiten badge ("[FURITEN]", or
+// "(furiten)" in ASCII mode) when the human is at tenpai AND in furiten AND
+// it's the human's own turn cycle. Returns empty string in every other case.
+// The call window handles its own furiten indicator via the [R]on (furiten)
+// Ron-button suffix.
 func (m Model) renderFuritenBadge() string {
 	if m.game == nil {
 		return ""

@@ -18,66 +18,21 @@ const (
 	TierMax
 )
 
-// tierConfig is the per-tier sizing record. minWidth is the column threshold
-// that selects this tier; minHeight is the row threshold for Unicode mode;
-// minHeightASCII is the row threshold for `--ascii` mode (which carries the
-// 3-row boxed hand renderer and so needs more vertical headroom at the
-// floor).
+// tierConfig is the per-tier sizing record. minWidth and minHeight are the
+// thresholds that select this tier.
 type tierConfig struct {
-	minWidth       int
-	minHeight      int
-	minHeightASCII int
-	tilesPerRow    int
-	kami           int
-	centre         int
-	shimo          int
+	minWidth    int
+	minHeight   int
+	tilesPerRow int
 }
 
-// tiers indexes by Tier and is consulted by every helper below. The Floor
-// tier in --ascii mode also raises the minimum width to 64 (handled by
-// minSize); tiers above Floor share width and height minimums across modes.
+// tiers indexes by Tier and is consulted by every helper below.
 var tiers = [4]tierConfig{
-	TierFloor: {
-		minWidth:       60,
-		minHeight:      20,
-		minHeightASCII: 24,
-		tilesPerRow:    6,
-		kami:           23, // "Shimocha · West · 25000"; sideHeading shortens longer ones
-		centre:         16,
-		shimo:          23,
-	},
-	TierDefault: {
-		minWidth:       80,
-		minHeight:      24,
-		minHeightASCII: 24,
-		tilesPerRow:    6,
-		kami:           20,
-		centre:         36,
-		shimo:          20,
-	},
-	TierExpanded: {
-		minWidth:       100,
-		minHeight:      30,
-		minHeightASCII: 30,
-		tilesPerRow:    8,
-		kami:           28,
-		centre:         40,
-		shimo:          28,
-	},
-	TierMax: {
-		minWidth:       120,
-		minHeight:      36,
-		minHeightASCII: 36,
-		tilesPerRow:    10,
-		kami:           32,
-		centre:         48,
-		shimo:          32,
-	},
+	TierFloor:    {minWidth: 64, minHeight: 24, tilesPerRow: 6},
+	TierDefault:  {minWidth: 80, minHeight: 24, tilesPerRow: 6},
+	TierExpanded: {minWidth: 100, minHeight: 30, tilesPerRow: 8},
+	TierMax:      {minWidth: 120, minHeight: 36, tilesPerRow: 10},
 }
-
-// asciiFloorWidth is the width minimum for the Floor tier when --ascii is on.
-// Above Floor, ascii mode shares width minimums with Unicode.
-const asciiFloorWidth = 64
 
 // tierFor selects the highest tier whose width AND height minimums are both
 // satisfied. Width and height tiers are computed independently and the
@@ -86,22 +41,14 @@ const asciiFloorWidth = 64
 //
 // Returns (TierFloor, false) when no tier's minimums are satisfied — the
 // caller renders the "Terminal too small" notice instead of the play layout.
-func tierFor(width, height int, ascii bool) (Tier, bool) {
+func tierFor(width, height int) (Tier, bool) {
 	wTier := -1
 	hTier := -1
 	for i := len(tiers) - 1; i >= 0; i-- {
-		w := tiers[i].minWidth
-		if Tier(i) == TierFloor && ascii {
-			w = asciiFloorWidth
-		}
-		if width >= w && wTier == -1 {
+		if width >= tiers[i].minWidth && wTier == -1 {
 			wTier = i
 		}
-		h := tiers[i].minHeight
-		if ascii {
-			h = tiers[i].minHeightASCII
-		}
-		if height >= h && hTier == -1 {
+		if height >= tiers[i].minHeight && hTier == -1 {
 			hTier = i
 		}
 	}
@@ -114,21 +61,13 @@ func tierFor(width, height int, ascii bool) (Tier, bool) {
 	return Tier(hTier), true
 }
 
-// zoneWidths returns the (kamicha, centre, shimocha) column budgets for the
-// given tier. The sum is at most the tier's minimum width; remaining columns
-// absorb lipgloss padding.
-//
-// An ASCII tile is wider than a glyph, so in ASCII mode the side zones grow to
-// hold a full pond row, and the centre gives up the columns.
-func zoneWidths(tier Tier, ascii bool) (kami, centre, shimo int) {
+// zoneWidths returns the column budgets of the middle row for the given tier. A
+// side zone holds exactly one full pond row, and the centre has the rest of the
+// tier's minimum width.
+func zoneWidths(tier Tier) (side, centre int) {
 	c := tiers[tier]
-	kami, shimo = c.kami, c.shimo
-	if ascii {
-		pondRow := c.tilesPerRow * ASCIIPondRenderer{}.Width()
-		kami, shimo = max(kami, pondRow), max(shimo, pondRow)
-	}
-	width, _ := tierMinSize(tier, ascii)
-	return kami, min(c.centre, width-kami-shimo), shimo
+	side = c.tilesPerRow * tileWidth
+	return side, c.minWidth - 2*side
 }
 
 // pondTilesPerRow returns the per-pond-row tile count for the given tier
@@ -138,27 +77,18 @@ func pondTilesPerRow(tier Tier) int {
 }
 
 // minSize returns the absolute floor — the smallest terminal that can render
-// the play layout in the given mode. Used by the "too small" notice to tell
-// the user what dimensions to resize to. Unicode: 60×20; --ascii: 64×24.
-func minSize(ascii bool) (w, h int) {
-	return tierMinSize(TierFloor, ascii)
+// the play layout. Used by the "too small" notice to tell the user what
+// dimensions to resize to.
+func minSize() (w, h int) {
+	return tierMinSize(TierFloor)
 }
 
-// tierMinSize returns the (minWidth, minHeight) thresholds for a tier in the
-// given mode. View consults this to decide whether to invoke `lipgloss.Place`
-// centering on a larger terminal (centering only fires when the terminal
-// equals or exceeds the active tier's minimum).
-func tierMinSize(tier Tier, ascii bool) (w, h int) {
-	c := tiers[tier]
-	w = c.minWidth
-	if tier == TierFloor && ascii {
-		w = asciiFloorWidth
-	}
-	h = c.minHeight
-	if ascii {
-		h = c.minHeightASCII
-	}
-	return w, h
+// tierMinSize returns the (minWidth, minHeight) thresholds for a tier. View
+// consults this to decide whether to invoke `lipgloss.Place` centering on a
+// larger terminal (centering only fires when the terminal equals or exceeds the
+// active tier's minimum).
+func tierMinSize(tier Tier) (w, h int) {
+	return tiers[tier].minWidth, tiers[tier].minHeight
 }
 
 // fit draws a screen, and draws it again in the tight form when it is too large

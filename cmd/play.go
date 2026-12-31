@@ -29,7 +29,7 @@ against three bots. Use --seed to reproduce a specific match; without --seed the
 program prints the OS-derived seed at startup so the run can be replayed.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		var renderer play.Renderer = play.UnicodeRenderer{}
+		var renderer play.Renderer = play.HanziRenderer{}
 		if flagPlayASCII {
 			renderer = play.ASCIIRenderer{}
 		}
@@ -147,7 +147,7 @@ func randomSeed() int64 {
 
 func init() {
 	playCmd.Flags().
-		BoolVar(&flagPlayASCII, "ascii", false, "Use ASCII boxed tile rendering instead of Unicode glyphs")
+		BoolVar(&flagPlayASCII, "ascii", false, "Draw tiles as boxes with codes (5p) instead of Chinese characters")
 	playCmd.Flags().
 		Int64Var(&flagPlaySeed, "seed", 0, "Deterministic shuffle seed (0 = OS random; printed at startup)")
 	playCmd.Flags().

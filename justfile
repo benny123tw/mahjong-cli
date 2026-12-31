@@ -50,7 +50,7 @@ verify: fmt lint vet test
 tidy:
     go mod tidy
 
-# Launch the play TUI (Unicode tile rendering).
+# Launch the play TUI.
 play *args:
     go run -buildvcs=false ./cmd/mahjong play {{args}}
 

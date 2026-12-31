@@ -44,13 +44,16 @@ go build -o mahjong ./cmd/mahjong
 ```sh
 mahjong play                 # play a hanchan against three bots
 mahjong play --seed 42       # deterministic shuffle (printed at startup)
-mahjong play --ascii         # ASCII tile rendering instead of Unicode glyphs
+mahjong play --ascii         # tiles as boxes with codes (5p), not Chinese characters
 mahjong play --no-akadora    # disable red fives
 mahjong play --demo-end ron  # boot directly into the end-of-hand reveal panel
                              # (useful for inspecting the win/draw display)
 ```
 
 `--demo-end` accepts: `ron`, `tsumo`, `chankan`, `ryuukyoku`.
+
+The tiles are Chinese characters, such as 五 over 萬 for the five of man. A red
+five is red and underlined. The terminal needs at least 64 columns and 24 rows.
 
 ### Keymap (during play)
 

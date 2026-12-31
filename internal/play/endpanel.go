@@ -79,12 +79,7 @@ func (m Model) renderWinPanel(
 	rows = append(rows, labelStyle.Render(m.deltasRow(
 		m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
 	)))
-	return m.stack(
-		statusStyle.Render(header),
-		lipgloss.JoinVertical(lipgloss.Left, hands...),
-		strings.Join(rows, "\n"),
-		liveKeyStyle.Render(endPanelFooter),
-	)
+	return m.stackPanel(header, hands, strings.Join(rows, "\n"))
 }
 
 // renderRyuukyokuPanel formats the four-row reveal + tenpai/noten labels
@@ -100,14 +95,24 @@ func (m Model) renderRyuukyokuPanel(o game.OutcomeRyuukyoku) string {
 		}
 		hands = append(hands, m.renderSeatRow(s, m.game.Hand(s), nil, tag))
 	}
-	return m.stack(
-		statusStyle.Render("RYUUKYOKU"),
-		lipgloss.JoinVertical(lipgloss.Left, hands...),
-		labelStyle.Render(m.deltasRow(
-			m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
-		)),
-		liveKeyStyle.Render(endPanelFooter),
-	)
+	return m.stackPanel("RYUUKYOKU", hands, labelStyle.Render(m.deltasRow(
+		m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
+	)))
+}
+
+// stackPanel joins the parts of the reveal panel. Hands without boxes also get
+// empty rows between them. All hands get the same width, because View centres
+// each row on its own.
+func (m Model) stackPanel(header string, hands []string, result string) string {
+	block := lipgloss.JoinVertical(lipgloss.Left, hands...)
+	if m.renderer.Boxed() {
+		hands = []string{block}
+	}
+	for i, hand := range hands {
+		hands[i] = lipgloss.PlaceHorizontal(lipgloss.Width(block), lipgloss.Left, hand)
+	}
+	parts := append([]string{statusStyle.Render(header)}, hands...)
+	return m.stack(append(parts, result, liveKeyStyle.Render(endPanelFooter))...)
 }
 
 func tenpaiSet(seats []game.Seat) [4]bool {
@@ -182,8 +187,8 @@ func (m Model) renderRevealRows(
 // open melds, then the tag, if any. winTile is nil unless the seat won. It marks
 // the row and highlights that tile.
 //
-// A boxed hand of 14 tiles leaves 8 of 64 columns, so the tight form puts the
-// label and the tag under each other, beside the three rows of the boxes.
+// A hand of 14 tiles leaves 8 of 64 columns, so the tight form puts the label and
+// the tag under each other, beside the tiles.
 func (m Model) renderSeatRow(
 	s game.Seat,
 	tiles []tile.Tile,
@@ -195,7 +200,7 @@ func (m Model) renderSeatRow(
 		prefix, style = winnerRowPrefix, style.Bold(true)
 	}
 	var label string
-	if m.tight && m.renderer.Lines() > 1 {
+	if m.tight {
 		switch { // only a win has a prefix and only a draw has tags
 		case s != HumanSeat:
 		case tag == "":
@@ -227,11 +232,7 @@ func (m Model) renderSeatHand(tiles []tile.Tile, winTile *tile.Tile) string {
 	}
 	cells := make([]string, 0, len(tiles))
 	for i, t := range tiles {
-		block := strings.Join(m.renderer.Tile(t), "\n")
-		if i == winIdx {
-			block = focusedTileStyle.Render(block)
-		}
-		cells = append(cells, block)
+		cells = append(cells, m.renderer.Tile(t, i == winIdx))
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
 }

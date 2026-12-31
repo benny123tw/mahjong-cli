@@ -39,7 +39,7 @@ var policies = map[string][]string{
 // check runs after each input.
 func playMatch(t *testing.T, seed int64, keys []string, check func(Model)) {
 	t.Helper()
-	m := NewWithMatch(UnicodeRenderer{}, game.NewMatch(seed))
+	m := NewWithMatch(HanziRenderer{}, game.NewMatch(seed))
 	ticks := 0 // bot ticks on their way
 	schedule := func(cmd tea.Cmd) {
 		if cmd != nil {
