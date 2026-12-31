@@ -1581,7 +1581,7 @@ func TestEndPanelRonRevealsHandsAndYakuBreakdown(t *testing.T) {
 
 // TestEndPanelRonWinningTileIsHighlighted asserts the winning tile in the
 // winner's hand row is bold (ANSI \x1b[1m) and that the winner's row begins
-// with "[W] ".
+// with "WIN ".
 func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
@@ -1677,9 +1677,9 @@ func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
 		)
 	}
 
-	// Winner row begins with "[W] " (after stripping leading style escapes).
-	if !strings.Contains(view, "[W] ") {
-		t.Errorf("winner-row prefix [W] missing. View:\n%s", view)
+	// Winner row begins with "WIN " (after stripping leading style escapes).
+	if !strings.Contains(view, "WIN ") {
+		t.Errorf("winner-row prefix WIN missing. View:\n%s", view)
 	}
 }
 

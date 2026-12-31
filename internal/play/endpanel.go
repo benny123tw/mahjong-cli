@@ -22,8 +22,9 @@ const endPanelFooter = "[Any key — Continue]"
 
 // winnerRowPrefix marks the winning seat in the reveal panel. The prefix
 // is rendered before the seat label and bold-styled together with the
-// label so the winner row is visually distinct from the others.
-const winnerRowPrefix = "[W] "
+// label so the winner row is visually distinct from the others. It has no
+// brackets, because [W] on a meld means a tile from West.
+const winnerRowPrefix = "WIN "
 
 // nonWinnerRowPrefix is whitespace of the same width as winnerRowPrefix so
 // non-winner rows stay vertically aligned with the winner row's label.
@@ -80,7 +81,7 @@ func (m Model) renderWinPanel(
 	)))
 	return m.stack(
 		statusStyle.Render(header),
-		strings.Join(hands, "\n"),
+		lipgloss.JoinVertical(lipgloss.Left, hands...),
 		strings.Join(rows, "\n"),
 		liveKeyStyle.Render(endPanelFooter),
 	)
@@ -101,7 +102,7 @@ func (m Model) renderRyuukyokuPanel(o game.OutcomeRyuukyoku) string {
 	}
 	return m.stack(
 		statusStyle.Render("RYUUKYOKU"),
-		strings.Join(hands, "\n"),
+		lipgloss.JoinVertical(lipgloss.Left, hands...),
 		labelStyle.Render(m.deltasRow(
 			m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
 		)),

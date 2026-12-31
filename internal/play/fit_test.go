@@ -303,7 +303,7 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 					wantShown(t, screen, "tenpai", 2)
 					wantShown(t, screen, "noten", 2)
 				} else {
-					wantShown(t, "\n"+screen, "\n[W] ", 1)
+					wantShown(t, "\n"+screen, "\nWIN ", 1)
 					wantShown(t, screen, "Ura-dora: ", 1)
 					wantShown(t, screen, "Han 10 · Fu 30 · Base", 1)
 					for _, y := range result.YakuMatches {
