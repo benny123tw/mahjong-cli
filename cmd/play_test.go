@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -98,6 +100,118 @@ func TestPlayFlagsSetTheRulesOfTheMatch(t *testing.T) {
 				t.Errorf("options = %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+var configVars = []string{"HOME", "XDG_CONFIG_HOME", "AppData"}
+
+// tempSettings gives the test its own config directory. It returns the path of
+// the settings file, which does not exist yet.
+func tempSettings(t *testing.T) string {
+	t.Helper()
+	for _, key := range configVars {
+		t.Setenv(key, t.TempDir())
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir = filepath.Join(dir, "mahjong-cli")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, "settings.json")
+}
+
+func setSettings(t *testing.T, content string) {
+	t.Helper()
+	if err := os.WriteFile(tempSettings(t), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// styleFor returns what tileRenderer returns and prints for the flags.
+func styleFor(t *testing.T, args string) (tiles play.Renderer, stderr string) {
+	t.Helper()
+	resetPlayFlags(t)
+	if err := playCmd.ParseFlags(strings.Fields(args)); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	playCmd.SetErr(&out)
+	defer playCmd.SetErr(nil)
+	tiles = tileRenderer(playCmd)
+	return tiles, out.String()
+}
+
+func resetPlayFlags(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		for _, name := range []string{"ascii", "seed", "demo-end"} {
+			f := playCmd.Flags().Lookup(name)
+			_ = f.Value.Set(f.DefValue)
+			f.Changed = false
+		}
+	})
+}
+
+func TestTheASCIIFlagWinsOverTheSettings(t *testing.T) {
+	const chinese, ascii, damaged = `{"tiles": "chinese"}`, `{"tiles": "ascii"}`, `{"tiles"`
+	for _, tt := range []struct {
+		settings, args string
+		want           play.Renderer
+		warns          bool
+	}{
+		{chinese, "", play.HanziRenderer{}, false},
+		{chinese, "--ascii", play.ASCIIRenderer{}, false},
+		{ascii, "", play.ASCIIRenderer{}, false},
+		{ascii, "--ascii=false", play.HanziRenderer{}, false},
+		{damaged, "", play.HanziRenderer{}, true},
+		{damaged, "--ascii", play.ASCIIRenderer{}, false},
+	} {
+		t.Run(tt.settings+tt.args, func(t *testing.T) {
+			setSettings(t, tt.settings)
+			got, stderr := styleFor(t, tt.args)
+			if got != tt.want {
+				t.Errorf("the tiles are %T, want %T", got, tt.want)
+			}
+			if (stderr != "") != tt.warns {
+				t.Errorf("stderr = %q, want a line: %v", stderr, tt.warns)
+			}
+		})
+	}
+}
+
+func TestPlayWithoutSettings(t *testing.T) {
+	check := func(missing string) {
+		if got, stderr := styleFor(t, ""); got != (play.HanziRenderer{}) || stderr != "" {
+			t.Errorf("no %s: the tiles are %T and stderr = %q, want the default and nothing",
+				missing, got, stderr)
+		}
+	}
+	tempSettings(t)
+	check("file")
+	for _, key := range configVars {
+		t.Setenv(key, "")
+	}
+	check("config directory")
+}
+
+// The unknown kind stops the command just before the screen opens, because a
+// test has no terminal.
+func TestDamagedSettingsDoNotStopPlay(t *testing.T) {
+	setSettings(t, `{"tiles"`)
+	resetPlayFlags(t)
+	stdout, stderr, err := runWithArgs(t, []string{"play", "--seed", "42", "--demo-end", "foo"})
+	if err == nil || !strings.Contains(err.Error(), "--demo-end") {
+		t.Errorf("err = %v, want the one about --demo-end", err)
+	}
+	if stdout != "Seed: 42\n" {
+		t.Errorf("stdout = %q, want only the seed", stdout)
+	}
+	const want = "Using the default settings: "
+	if !strings.HasPrefix(stderr, want) || strings.Count(stderr, "\n") != 1 {
+		t.Errorf("stderr = %q, want one line that starts with %q", stderr, want)
 	}
 }
 

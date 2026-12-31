@@ -10,8 +10,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
+	"github.com/benny123tw/mahjong-cli/internal/menu"
 	"github.com/benny123tw/mahjong-cli/internal/play"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
+	"github.com/benny123tw/mahjong-cli/internal/store"
 )
 
 var (
@@ -31,10 +33,7 @@ against three bots. Use --east-only for a match that ends after East 4. Use
 OS-derived seed at startup so the run can be replayed.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		var renderer play.Renderer = play.HanziRenderer{}
-		if flagPlayASCII {
-			renderer = play.ASCIIRenderer{}
-		}
+		renderer := tileRenderer(cmd)
 
 		seed := flagPlaySeed
 		if seed == 0 {
@@ -52,6 +51,23 @@ OS-derived seed at startup so the run can be replayed.`,
 		_, err := tea.NewProgram(m).Run()
 		return err
 	},
+}
+
+// tileRenderer returns the tile style of --ascii or --ascii=false, and without
+// the flag the one in the settings.
+func tileRenderer(cmd *cobra.Command) play.Renderer {
+	if cmd.Flags().Changed("ascii") {
+		if flagPlayASCII {
+			return play.ASCIIRenderer{}
+		}
+		return play.HanziRenderer{}
+	}
+	files, _ := store.Default() // without a directory there are no settings
+	settings, err := menu.LoadSettings(files)
+	if err != nil {
+		fmt.Fprintln(cmd.ErrOrStderr(), "Using the default settings:", err)
+	}
+	return settings.Renderer()
 }
 
 // matchOptions reads the rules of the match from the flags.
@@ -149,7 +165,7 @@ func randomSeed() int64 {
 
 func init() {
 	playCmd.Flags().
-		BoolVar(&flagPlayASCII, "ascii", false, "Draw tiles as boxes with codes (5p) instead of Chinese characters")
+		BoolVar(&flagPlayASCII, "ascii", false, "Draw tiles as boxes with codes (5p), or as Chinese characters with --ascii=false. Default is the style in the settings.")
 	playCmd.Flags().
 		Int64Var(&flagPlaySeed, "seed", 0, "Deterministic shuffle seed (0 = OS random; printed at startup)")
 	playCmd.Flags().

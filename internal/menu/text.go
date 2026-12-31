@@ -21,4 +21,10 @@ const (
 	textOff         = "Off"
 	textNewGameKeys = "↑/↓ Move   ←/→ Change   Enter Select   Esc Back"
 	textSeedKeys    = "↑/↓ Move   0-9 Type   Enter Select   Esc Back"
+
+	textTiles        = "Tiles"
+	textChinese      = "Chinese"
+	textASCII        = "ASCII"
+	textSettingsKeys = "↑/↓ Move   ←/→ Change   Esc Back"
+	textNotSaved     = "Not saved. The change is lost when you quit."
 )

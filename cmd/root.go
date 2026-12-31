@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/benny123tw/mahjong-cli/internal/menu"
+	"github.com/benny123tw/mahjong-cli/internal/store"
 )
 
 var rootCmd = &cobra.Command{
@@ -24,7 +25,8 @@ var rootCmd = &cobra.Command{
 		if !isTerminal(in) || !isTerminal(out) {
 			return cmd.Help()
 		}
-		m := menu.New(randomSeed)
+		files, _ := store.Default() // the menu says when it cannot save
+		m := menu.New(randomSeed, files)
 		_, err := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(out)).Run()
 		if seed := m.Seed(); seed != 0 {
 			fmt.Fprintf(out, "Seed: %d\n", seed)

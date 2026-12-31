@@ -23,7 +23,8 @@ const (
 // of the expected type. The file itself is left as it is.
 var ErrDamaged = errors.New("file is damaged")
 
-// Store reads and writes the files in one directory.
+// Store reads and writes the files in one directory. The zero Store has none: it
+// finds no file, and a save fails.
 type Store struct {
 	dir string
 }
@@ -33,8 +34,9 @@ func New(dir string) Store {
 	return Store{dir: dir}
 }
 
-// Default returns the Store in the user's config directory. It fails when the
-// system has no such directory, for example when HOME is not set.
+// Default returns the Store in the user's config directory. When the system has
+// no such directory, for example because HOME is not set, it returns an error and
+// the zero Store.
 func Default() (Store, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
@@ -72,6 +74,9 @@ func (s Store) SaveMatch(v any) error {
 
 // DeleteMatch removes the saved match. It is not an error when there is none.
 func (s Store) DeleteMatch() error {
+	if s.dir == "" {
+		return nil
+	}
 	err := os.Remove(filepath.Join(s.dir, matchFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -80,6 +85,9 @@ func (s Store) DeleteMatch() error {
 }
 
 func (s Store) load(name string, v any) error {
+	if s.dir == "" {
+		return fs.ErrNotExist // the name alone is a file in the working directory
+	}
 	path := filepath.Join(s.dir, name)
 	data, err := os.ReadFile(path)
 	if err != nil {

@@ -49,8 +49,13 @@ New game sets the seed, the length, and the red fives of a match. The seed is a
 whole number, and an empty seed or 0 picks a random one. `Q` leaves the match and
 goes back to the menu. When the program ends, it prints the seed of the last match.
 
-Continue and Settings are not available yet. When the input or the output is not a
-terminal, `mahjong` prints the help text.
+Settings sets the tile style: Chinese characters or ASCII. The menu keeps it in
+`mahjong-cli/settings.json` in your config directory:
+`~/Library/Application Support` on macOS, `~/.config` on Linux, or `%AppData%` on
+Windows.
+
+Continue is not available yet. When the input or the output is not a terminal,
+`mahjong` prints the help text.
 
 ### Play
 
@@ -65,6 +70,9 @@ mahjong play --east-only     # short match that ends after East 4
 mahjong play --demo-end ron  # boot directly into the end-of-hand reveal panel
                              # (useful for inspecting the win/draw display)
 ```
+
+Without `--ascii`, the tile style comes from the settings of the main menu.
+`--ascii=false` gives you Chinese characters for one match.
 
 `--demo-end` accepts: `ron`, `tsumo`, `chankan`, `ryuukyoku`.
 
@@ -118,7 +126,7 @@ default (toggle with `--no-akadora`). Ura-dora count for a winner in riichi.
 ```
 cmd/mahjong/               # binary entrypoint (main package)
 cmd/                       # cobra subcommands (play, calc, version, root)
-internal/menu/             # Bubble Tea TUI: main menu, new game, hosts the play screen
+internal/menu/             # Bubble Tea TUI: main menu, new game, settings, hosts the play screen
 internal/play/             # Bubble Tea TUI: model, render, keys, end panel
 internal/game/             # state machine, match progression, payouts, kan flow
 internal/store/            # settings and the saved match, as JSON files
