@@ -57,6 +57,7 @@ Windows.
 Continue goes on with the last match, also after you closed the terminal. The menu
 saves the match after every decision, in `match.json` next to the settings. There
 is one save, so New game asks before it replaces it. A finished match has no save.
+Two menus that are open at the same time overwrite each other's save.
 After an update, a match can go back to the start of its hand.
 
 When the input or the output is not a terminal, `mahjong` prints the help text.

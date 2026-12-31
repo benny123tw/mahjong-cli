@@ -87,4 +87,7 @@ func (m *Model) saveMatch(saved play.SavedMatch) {
 	} else {
 		*m.saveErr = m.files.SaveMatch(saved)
 	}
+	if m.SaveError() == nil && m.note == textMatchNotSaved {
+		m.note = "" // no longer true
+	}
 }

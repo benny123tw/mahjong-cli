@@ -437,6 +437,7 @@ func TestAFailedWriteIsTriedAgain(t *testing.T) {
 	}{
 		"in the match": {inMatch, tea.WindowSizeMsg{Width: 80, Height: 24}},
 		"in the menu":  {leave, tea.KeyPressMsg{Code: tea.KeyDown}},
+		"with no key":  {leave, tea.WindowSizeMsg{Width: 80, Height: 24}},
 		"with q":       {inMatch, play.LeaveMsg{}},
 		"with ctrl+c":  {inMatch, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}},
 	} {
