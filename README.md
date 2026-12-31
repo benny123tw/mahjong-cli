@@ -65,7 +65,7 @@ five is red and underlined. The terminal needs at least 64 columns and 24 rows.
 | `R`       | Riichi when on your turn (tenpai + closed hand + ≥ 1000 pts); Ron in call window  |
 | `T`       | Tsumo (self-draw win)                                                             |
 | `P`       | Pon — call a triplet on an opponent discard                                       |
-| `C`       | Chi — call a sequence (kamicha only)                                              |
+| `C`       | Chi — call a sequence (kamicha only); `1` – `3` choose when several are possible  |
 | `K`       | Kan — ankan or shouminkan on your turn; minkan in the call window                 |
 | `Spc`     | Pass the call window                                                              |
 | `?`       | Peek — toggle the waits, or the shanten when the hand is not tenpai               |
