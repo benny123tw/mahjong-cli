@@ -1021,6 +1021,39 @@ func TestStandingsScreenOnHanchanCompletion(t *testing.T) {
 	}
 }
 
+func TestStandingsNameTheKindOfMatch(t *testing.T) {
+	for name, tc := range map[string]struct {
+		eastOnly     bool
+		points       int // of the dealer, before the last hand
+		header, want string
+	}{
+		"hanchan":         {false, 25000, "Hanchan complete", "Reason: hanchan-complete"},
+		"hanchan, tobi":   {false, 0, "Hanchan complete", "Reason: tobi: East"},
+		"east only":       {true, 25000, "East-only match complete", "Reason: east-only-complete"},
+		"east only, tobi": {true, 0, "East-only match complete", "Reason: tobi: East"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gm := game.NewMatchWithOptions(7, game.MatchOptions{EastOnly: tc.eastOnly})
+			gm.SetTestHandIndex(7)
+			if tc.eastOnly {
+				gm.SetTestHandIndex(3)
+			}
+			gm.SetTestScore(gm.Dealer(), tc.points)
+			m := NewWithMatch(HanziRenderer{}, gm)
+			m = endHand(t, m, game.OutcomeRon{
+				Winner: game.SeatWest, Loser: gm.Dealer(), Tile: tile.Tile{ID: tile.P5},
+				Result: &calc.Result{Award: score.Compute(1, 30, false, false, false)},
+			})
+			screen := plain(pressKey(t, m, "x").View().Content)
+			wantShown(t, screen, tc.header, 1)
+			wantShown(t, screen, tc.want, 1)
+			if t.Failed() {
+				t.Log("\n" + screen)
+			}
+		})
+	}
+}
+
 func TestFuritenBadgeAppearsWhenHumanTenpaiAndFuriten(t *testing.T) {
 	g := game.New(7)
 	// Tenpai hand waiting on 1m.

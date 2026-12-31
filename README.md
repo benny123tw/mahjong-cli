@@ -3,9 +3,9 @@
 A Japanese riichi mahjong CLI: an interactive terminal game (`mahjong play`) and
 a hand-calculator (`mahjong calc`). Built in Go with Bubble Tea and Lip Gloss.
 
-The play screen is a full hanchan (East and South rounds) against three bots;
-the calculator analyzes a 13- or 14-tile hand and reports shanten/machi or full
-yaku/fu/score breakdowns.
+The play screen is a full hanchan (East and South rounds) or a short East-only
+match against three bots; the calculator analyzes a 13- or 14-tile hand and
+reports shanten/machi or full yaku/fu/score breakdowns.
 
 ## Install
 
@@ -46,6 +46,7 @@ mahjong play                 # play a hanchan against three bots
 mahjong play --seed 42       # deterministic shuffle (printed at startup)
 mahjong play --ascii         # tiles as boxes with codes (5p), not Chinese characters
 mahjong play --no-akadora    # disable red fives
+mahjong play --east-only     # short match that ends after East 4
 mahjong play --demo-end ron  # boot directly into the end-of-hand reveal panel
                              # (useful for inspecting the win/draw display)
 ```

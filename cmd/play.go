@@ -18,6 +18,7 @@ var (
 	flagPlayASCII     bool
 	flagPlaySeed      int64
 	flagPlayNoAkadora bool
+	flagPlayEastOnly  bool
 	flagPlayDemoEnd   string
 )
 
@@ -25,8 +26,9 @@ var playCmd = &cobra.Command{
 	Use:   "play",
 	Short: "Launch the riichi play screen (TUI)",
 	Long: `Launch an interactive bubbletea TUI for a hanchan (East and South rounds)
-against three bots. Use --seed to reproduce a specific match; without --seed the
-program prints the OS-derived seed at startup so the run can be replayed.`,
+against three bots. Use --east-only for a match that ends after East 4. Use
+--seed to reproduce a specific match; without --seed the program prints the
+OS-derived seed at startup so the run can be replayed.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		var renderer play.Renderer = play.HanziRenderer{}
@@ -40,12 +42,7 @@ program prints the OS-derived seed at startup so the run can be replayed.`,
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Seed: %d\n", seed)
 
-		var match *game.Match
-		if flagPlayNoAkadora {
-			match = game.NewMatchWithOptions(seed, game.MatchOptions{Akadora: false})
-		} else {
-			match = game.NewMatch(seed)
-		}
+		match := game.NewMatchWithOptions(seed, matchOptions())
 		if flagPlayDemoEnd != "" {
 			if err := setupDemoEnd(match, flagPlayDemoEnd); err != nil {
 				return err
@@ -55,6 +52,11 @@ program prints the OS-derived seed at startup so the run can be replayed.`,
 		_, err := tea.NewProgram(m).Run()
 		return err
 	},
+}
+
+// matchOptions reads the rules of the match from the flags.
+func matchOptions() game.MatchOptions {
+	return game.MatchOptions{Akadora: !flagPlayNoAkadora, EastOnly: flagPlayEastOnly}
 }
 
 // setupDemoEnd plants a position and lets the engine finish the hand, so that
@@ -152,6 +154,8 @@ func init() {
 		Int64Var(&flagPlaySeed, "seed", 0, "Deterministic shuffle seed (0 = OS random; printed at startup)")
 	playCmd.Flags().
 		BoolVar(&flagPlayNoAkadora, "no-akadora", false, "Disable red fives (akadora). Default is on, matching modern riichi clients.")
+	playCmd.Flags().
+		BoolVar(&flagPlayEastOnly, "east-only", false, "Play a short match that ends after East 4 instead of a full hanchan.")
 	playCmd.Flags().
 		StringVar(&flagPlayDemoEnd, "demo-end", "", "Boot directly into the end-of-hand reveal panel for demo/inspection. One of: ron, tsumo, chankan, ryuukyoku.")
 	rootCmd.AddCommand(playCmd)

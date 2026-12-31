@@ -210,6 +210,46 @@ func TestMatchEndsOnHanchanCompletion(t *testing.T) {
 	}
 }
 
+func TestEastOnlyMatchEndsAfterEast4(t *testing.T) {
+	won := mockResult(1000, 240)
+	lost := OutcomeRon{Winner: SeatEast, Loser: SeatNorth, Result: won}
+	for name, tc := range map[string]struct {
+		hand    int
+		outcome Outcome
+		want    string // the reason, or empty when East 4 comes next
+	}{
+		"non-dealer wins East 3":   {2, lost, ""},
+		"non-dealer wins East 4":   {3, lost, "east-only-complete"},
+		"draw, dealer noten":       {3, OutcomeRyuukyoku{}, "east-only-complete"},
+		"dealer wins East 4":       {3, OutcomeTsumo{Winner: SeatNorth, Result: won}, ""},
+		"draw, dealer in tenpai":   {3, OutcomeRyuukyoku{TenpaiPlayers: []Seat{SeatNorth}}, ""},
+		"a seat below 0 in East 2": {1, OutcomeTsumo{Winner: SeatWest, Result: mockResult(48000, 8000)}, "tobi"},
+		"a seat below 0 in East 4": {3, OutcomeTsumo{Winner: SeatWest, Result: mockResult(48000, 8000)}, "tobi"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := NewMatchWithOptions(7, MatchOptions{EastOnly: true})
+			m.SetTestHandIndex(tc.hand)
+			m.SetTestScore(SeatEast, 5000)
+			if _, err := m.AdvanceFromOutcome(tc.outcome); err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if m.IsFinished() || m.HandLabel() != "East 4" {
+					t.Fatalf("finished = %v in %s, want East 4 next", m.IsFinished(), m.HandLabel())
+				}
+				// East 4 is the last hand, also after a repeat.
+				if _, err := m.AdvanceFromOutcome(lost); err != nil {
+					t.Fatal(err)
+				}
+				tc.want = "east-only-complete"
+			}
+			if o := m.FinalOutcome(); o == nil || o.Reason != tc.want {
+				t.Errorf("FinalOutcome = %+v, want Reason=%s", o, tc.want)
+			}
+		})
+	}
+}
+
 func TestMatchEndsOnTobi(t *testing.T) {
 	m := NewMatch(7)
 	m.SetTestScore(SeatNorth, 1500)

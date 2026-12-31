@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 2026-05-02. Changed on 2026-12-30: a riichi whose discard is ronned costs nothing. Changed on 2026-12-31: every exhaustive draw adds a honba.
+Accepted on 2026-05-02. Changed on 2026-12-30: a riichi whose discard is ronned costs nothing. Changed on 2026-12-31: every exhaustive draw adds a honba. Changed on 2027-01-01: a match can end after East 4.
 
 ## Context
 
@@ -15,7 +15,7 @@ Riichi has no single rule set. Clubs and online clients differ on several points
 | Two players ron the same tile | Only the one closest to the discarder in turn order wins |
 | Red fives | One in each suit. `--no-akadora` turns them off |
 | Tanyao with an open hand | Allowed |
-| Length of a match | East and South rounds. No extra round when nobody has enough points |
+| Length of a match | East and South rounds. `--east-only` ends it after East 4. No extra round in either match when nobody has enough points |
 | The dealer wins the last hand | The dealer repeats, even when the dealer is in the lead |
 | Riichi sticks are left when the match ends | Nobody gets them |
 | A player falls below 0 points | The match ends at once. Exactly 0 points is still in the game |
@@ -38,7 +38,7 @@ The game does not have these rules:
 ## Consequences
 
 - A single ron winner keeps the payout code simple, because it never has to split honba and riichi sticks.
-- `MatchOptions` is the place for a new rule switch. Red fives are the only one today.
+- `MatchOptions` is the place for a new rule switch. Red fives and the length of a match are the two today.
 
 ## Source
 

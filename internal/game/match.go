@@ -7,15 +7,19 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 )
 
-// hanchanLength is the number of hands in a standard hanchan: East 1-4 + South 1-4.
-const hanchanLength = 8
+// The number of hands in a match, without the repeats of a renchan.
+const (
+	hanchanLength  = 8 // East 1-4 + South 1-4
+	eastOnlyLength = 4 // East 1-4
+)
 
 // ErrMatchAlreadyFinished is returned by Match.AdvanceFromOutcome when the
-// match has already terminated (hanchan complete or tobi).
+// match has already terminated (all hands played or tobi).
 var ErrMatchAlreadyFinished = errors.New("game: match already finished")
 
 // MatchOutcome records why a match terminated. Reason is a short string
-// ("hanchan-complete" or "tobi"); BustSeat is populated only for tobi.
+// ("hanchan-complete", "east-only-complete" or "tobi"); BustSeat is populated
+// only for tobi.
 type MatchOutcome struct {
 	Reason   string
 	BustSeat Seat
@@ -33,15 +37,15 @@ type TransitionResult struct {
 	MatchOutcome *MatchOutcome
 }
 
-// MatchOptions configures hanchan-level rules that propagate to every
-// per-hand *Game. Akadora is the only knob today; the struct gives room
-// for future toggles (kuitan, atozuke, etc.) without further constructor
-// proliferation.
+// MatchOptions configures the rules of a match. Akadora propagates to every
+// per-hand *Game. The struct gives room for future toggles (kuitan, atozuke,
+// etc.) without further constructor proliferation.
 type MatchOptions struct {
-	Akadora bool
+	Akadora  bool
+	EastOnly bool // ends the match after East 4; the zero value is a hanchan
 }
 
-// Match owns hanchan-level state across multiple per-hand Games. The
+// Match owns match-level state across multiple per-hand Games. The
 // per-hand Game (CurrentGame()) is rebuilt by AdvanceFromOutcome on each
 // transition, with seat winds rotated dealer-relative. Points and riichi
 // sticks live in the current Game, which takes them over from the last one.
@@ -68,9 +72,8 @@ func NewMatch(seed int64) *Match {
 	return NewMatchWithOptions(seed, MatchOptions{Akadora: true})
 }
 
-// NewMatchWithOptions starts a fresh hanchan threading MatchOptions through
-// to the per-hand *Game (and from there to the wall). The opts are stored
-// on the Match so subsequent AdvanceFromOutcome rebuilds keep the same rule.
+// NewMatchWithOptions starts a fresh match with the rules in opts. They are
+// stored on the Match so subsequent AdvanceFromOutcome rebuilds keep them.
 func NewMatchWithOptions(seed int64, opts MatchOptions) *Match {
 	m := &Match{
 		dealer:    SeatEast,
@@ -88,7 +91,7 @@ func (m *Match) deal() {
 		m.seed+int64(m.handsPlayed),
 		m.dealer,
 		m.roundWind,
-		GameOptions(m.opts),
+		GameOptions{Akadora: m.opts.Akadora},
 	)
 	if last := m.currentGame; last != nil {
 		g.scores, g.riichiSticks = last.scores, last.riichiSticks
@@ -122,7 +125,10 @@ func (m *Match) RiichiSticks() int { return m.currentGame.riichiSticks }
 // true, this points at the just-finished hand for inspection.
 func (m *Match) CurrentGame() *Game { return m.currentGame }
 
-// IsFinished reports whether the hanchan has terminated.
+// Options returns the rules that the match was started with.
+func (m *Match) Options() MatchOptions { return m.opts }
+
+// IsFinished reports whether the match has terminated.
 func (m *Match) IsFinished() bool { return m.outcome != nil }
 
 // FinalOutcome returns the match terminator, or nil while the match is live.
@@ -207,12 +213,16 @@ func (m *Match) AdvanceFromOutcome(o Outcome) (TransitionResult, error) {
 		}
 	}
 
+	length, reason := hanchanLength, "hanchan-complete"
+	if m.opts.EastOnly {
+		length, reason = eastOnlyLength, "east-only-complete"
+	}
 	// A seat below 0 ends the match at once. After the last hand, tobi is still the
 	// reason.
 	if s := slices.IndexFunc(g.scores[:], func(p int) bool { return p < 0 }); s >= 0 {
 		m.outcome = &MatchOutcome{Reason: "tobi", BustSeat: Seat(s)}
-	} else if m.handIndex >= hanchanLength {
-		m.outcome = &MatchOutcome{Reason: "hanchan-complete"}
+	} else if m.handIndex >= length {
+		m.outcome = &MatchOutcome{Reason: reason}
 	} else {
 		m.deal()
 	}
