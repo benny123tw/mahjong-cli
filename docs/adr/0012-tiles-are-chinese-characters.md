@@ -31,6 +31,7 @@ We rejected these alternatives:
 ## Consequences
 
 - A Chinese character is two columns wide in every terminal, so the columns line up.
+- The edge of a card is a block character, which a terminal can also be set to draw two columns wide. With `RUNEWIDTH_EASTASIAN=1`, the edges are ASCII characters, so the cards keep their width there.
 - Pin and sou tiles show their names, not their circles and bamboo sticks.
 - The hand needs one more row, and a discard needs one more column, than with the symbols. The smallest terminal is now 64x24 for both styles. See [0011](0011-layout-uses-discrete-tiers.md).
 - The player has to read the numbers, suits, and honors in Chinese, or use `--ascii`.

@@ -113,9 +113,10 @@ func TestSelectedTileShowsWithoutColor(t *testing.T) {
 			}
 		}
 	}
+	edge, selected := cardEdges()
 	for _, x := range allTiles() {
 		text := plain(HanziRenderer{}.Tile(x, true))
-		if want := strings.ReplaceAll(handForm(HanziRenderer{}, x), "▏", "▌"); text != want {
+		if want := strings.ReplaceAll(handForm(HanziRenderer{}, x), edge, selected); text != want {
 			t.Errorf("a selected %s is\n%s\nwant the thick edge\n%s", x, text, want)
 		}
 	}

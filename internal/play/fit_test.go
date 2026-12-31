@@ -2,6 +2,8 @@ package play
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -93,11 +95,12 @@ func handForm(r Renderer, x tile.Tile) string {
 	if _, ok := r.(ASCIIRenderer); ok {
 		return "┌──┐\n│" + x.String() + "│\n└──┘"
 	}
+	edge, _ := cardEdges()
 	if x.IsHonor() {
-		return "▏" + honorName(x) + " \n▏   "
+		return edge + honorName(x) + " \n" + edge + "   "
 	}
 	number := string([]rune("一二三四五六七八九")[x.Rank()-1])
-	return "▏" + number + " \n▏" + suitName(x) + " "
+	return edge + number + " \n" + edge + suitName(x) + " "
 }
 
 // smallForm is the text of a tile in a pond.
@@ -105,10 +108,23 @@ func smallForm(r Renderer, x tile.Tile) string {
 	if _, ok := r.(ASCIIRenderer); ok {
 		return "[" + x.String() + "]"
 	}
+	edge, _ := cardEdges()
 	if x.IsHonor() {
-		return "▏" + honorName(x) + " "
+		return edge + honorName(x) + " "
 	}
-	return fmt.Sprintf("▏%d%s", x.Rank(), suitName(x))
+	return fmt.Sprintf("%s%d%s", edge, x.Rank(), suitName(x))
+}
+
+// wideSetting is the variable for terminals that draw ambiguous characters, such
+// as ▏, two columns wide.
+const wideSetting = "RUNEWIDTH_EASTASIAN"
+
+// cardEdges are the left edges of a card and of a selected card.
+func cardEdges() (edge, selected string) {
+	if os.Getenv(wideSetting) == "1" {
+		return "|", ">"
+	}
+	return "▏", "▌"
 }
 
 func honorName(x tile.Tile) string { return string([]rune("東南西北白發中")[x.Rank()-1]) }
@@ -159,7 +175,8 @@ func fromColumn(row string, col int) string {
 // handTiles returns where the screen shows a tile in the hand form, selected or
 // not.
 func handTiles(screen string, r Renderer, x tile.Tile) []place {
-	return places(strings.ReplaceAll(screen, "▌", "▏"), handForm(r, x))
+	edge, selected := cardEdges()
+	return places(strings.ReplaceAll(screen, selected, edge), handForm(r, x))
 }
 
 // smallTiles returns where the screen shows a tile in the small form. The first
@@ -308,6 +325,23 @@ func TestPlayLayoutFitsLateInAHand(t *testing.T) {
 				t.Log("\n" + screen)
 			}
 		})
+	}
+}
+
+// TestCardsFitWithWideAmbiguousCharacters runs the two tests around it in a new
+// process, because lipgloss reads the setting only when the program starts.
+func TestCardsFitWithWideAmbiguousCharacters(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.v",
+		"-test.run=^(TestPlayLayoutFitsLateInAHand|TestEndPanelFitsTheTerminal)$/HanziRenderer")
+	cmd.Env = append(os.Environ(), wideSetting+"=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, name := range []string{"TestPlayLayoutFitsLateInAHand", "TestEndPanelFitsTheTerminal"} {
+		if !strings.Contains(string(out), "--- PASS: "+name+"/play.HanziRenderer/64x24") {
+			t.Errorf("%s did not run for the cards", name)
+		}
 	}
 }
 

@@ -86,10 +86,21 @@ func hanziFace(t tile.Tile, card lipgloss.Style) (top, bottom, small string) {
 		number.Render(string('0'+rune(t.Rank()))) + suitName
 }
 
+// cardMarks returns the left edges of a card and the face-down tile. Terminals
+// can draw the block characters two columns wide, and RUNEWIDTH_EASTASIAN=1 tells
+// lipgloss so. ASCII characters keep the tiles at their width there.
+func cardMarks() (edge, selectedEdge, back string) {
+	if lipgloss.Width("▏") > 1 {
+		return "|", ">", "## "
+	}
+	return "▏", "▌", "██ "
+}
+
 func (HanziRenderer) Tile(t tile.Tile, selected bool) string {
-	card, edge := cardStyle, "▏"
+	card := cardStyle
+	edge, selectedEdge, _ := cardMarks()
 	if selected {
-		card, edge = selectedCardStyle, "▌"
+		card, edge = selectedCardStyle, selectedEdge
 	}
 	edge = card.Foreground(cardEdgeColor).Render(edge)
 	top, bottom, _ := hanziFace(t, card)
@@ -97,13 +108,17 @@ func (HanziRenderer) Tile(t tile.Tile, selected bool) string {
 }
 
 func (HanziRenderer) SmallTile(t tile.Tile) string {
+	edge, _, _ := cardMarks()
 	_, _, small := hanziFace(t, cardStyle)
-	return cardStyle.Foreground(cardEdgeColor).Render("▏") + small
+	return cardStyle.Foreground(cardEdgeColor).Render(edge) + small
 }
 
 func (HanziRenderer) Boxed() bool { return false }
 
-func (HanziRenderer) Back() string { return cardBackStyle.Render("██ ") }
+func (HanziRenderer) Back() string {
+	_, _, back := cardMarks()
+	return cardBackStyle.Render(back)
+}
 
 // ASCIIRenderer draws tiles as boxes with the codes of the tiles, such as 5p.
 type ASCIIRenderer struct{}
