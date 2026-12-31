@@ -73,8 +73,9 @@ type HandStart struct {
 // HandLabel returns the human-readable hand name ("East 1" .. "South 4").
 func (h HandStart) HandLabel() string { return handLabel(h.HandIndex) }
 
-// possible reports whether a running match can have these values. They can come
-// from a file that was damaged or edited.
+// possible reports whether the engine can play a hand with these values. They can
+// come from a file that was damaged or edited. This is no protection against a
+// player who gives themselves more points.
 func (h HandStart) possible() bool {
 	points := 1000 * h.RiichiSticks
 	for _, p := range h.Scores {

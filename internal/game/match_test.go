@@ -3,6 +3,7 @@ package game
 import (
 	"errors"
 	"fmt"
+	"math/bits"
 	"reflect"
 	"testing"
 
@@ -477,7 +478,7 @@ func TestResumeMatchRefusesImpossibleHands(t *testing.T) {
 		"hand after South 4":         func(h *HandStart) { h.HandIndex = 8 },
 		"South in an East-only game": func(h *HandStart) { h.Options.EastOnly = true },
 		"fewer hands than the index": func(h *HandStart) { h.HandsPlayed = 4 },
-		"far too many hands":         func(h *HandStart) { h.HandsPlayed = 1 << 40 },
+		"far too many hands":         func(h *HandStart) { h.HandsPlayed = maxHandsPlayed + 1 },
 		"negative honba":             func(h *HandStart) { h.Honba = -1 },
 		"more honba than hands":      func(h *HandStart) { h.Honba = 10 },
 		"no points":                  func(h *HandStart) { h.Scores = [numSeats]int{} },
@@ -485,8 +486,11 @@ func TestResumeMatchRefusesImpossibleHands(t *testing.T) {
 		"a seat below 0":             func(h *HandStart) { h.Scores = [numSeats]int{-100, 33000, 33000, 33100} },
 		"not a multiple of 100":      func(h *HandStart) { h.Scores[0]++; h.Scores[1]-- },
 		"negative sticks":            func(h *HandStart) { h.RiichiSticks = -1; h.Scores[0] += 2000 },
-		"sticks that overflow":       func(h *HandStart) { h.RiichiSticks += 1 << 61 },
-		"points that overflow":       func(h *HandStart) { h.Scores = [numSeats]int{1 << 62, 1 << 62, 1 << 62, 1<<62 + 99000} },
+		"sticks that overflow":       func(h *HandStart) { h.RiichiSticks += 1 << (bits.UintSize - 3) },
+		"points that overflow": func(h *HandStart) {
+			const quarter = 1 << (bits.UintSize - 2)
+			h.Scores = [numSeats]int{quarter, quarter, quarter, quarter + 99000}
+		},
 	} {
 		start := HandStart{
 			HandsPlayed: 9, HandIndex: 5, Honba: 2, RiichiSticks: 1,
