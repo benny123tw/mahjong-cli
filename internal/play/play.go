@@ -6,6 +6,7 @@
 //   - pond.go      — per-seat discard zone rendering
 //   - keys.go      — Key bindings shown in the action footer
 //   - kan_keys.go  — the K key
+//   - chi_keys.go  — the C key and the menu to choose a chi
 //   - endpanel.go  — the reveal panel after each hand
 //   - layout.go    — sizes for each terminal size
 //
@@ -67,6 +68,10 @@ type Model struct {
 	// View renders an ack panel in place of the normal play layout, and
 	// Update treats any keypress as "advance to next hand".
 	pendingTransition *game.TransitionResult
+
+	// choosingChi replaces the call footer with the menu of chis. The end of the
+	// call window closes it.
+	choosingChi bool
 
 	// ackText is the feedback on the last key press, shown in the footer.
 	ackText string
@@ -434,10 +439,14 @@ func (m Model) claim(c game.Claim) Model {
 		m.ackText = err.Error()
 	}
 	m.peekVisible = false
+	m.choosingChi = false
 	return m
 }
 
 func (m Model) handleKey(key string) Model {
+	if options := m.chiMenu(); options != nil {
+		return m.handleChiMenuKey(key, options)
+	}
 	handLen := len(m.Hand())
 	switch key {
 	case "left", "h":
@@ -558,22 +567,16 @@ func (m Model) handlePon() Model {
 	return m.claim(game.Claim{Kind: game.ClaimPon})
 }
 
-// handleChi claims the first legal chi. There is no menu for the others yet.
-func (m Model) handleChi() Model {
-	options := m.game.LegalClaims(HumanSeat).Chi
-	if len(options) == 0 {
-		m.ackText = "chi: illegal"
-		return m
-	}
-	return m.claim(game.Claim{Kind: game.ClaimChi, ChiTiles: options[0]})
-}
-
 // RenderCallFooter renders the call-window footer prompt. Greyed entries are
-// illegal calls; live entries are legal claims for the human player.
+// illegal calls; live entries are legal claims for the human player. While the
+// human chooses a chi, it is the menu of chis instead.
 // Returns empty string when no other seat's tile is open for claims.
 func (m Model) RenderCallFooter() string {
 	if m.game == nil {
 		return ""
+	}
+	if options := m.chiMenu(); options != nil {
+		return m.renderChiMenu(options)
 	}
 	ronErr := m.game.CheckRon(HumanSeat)
 	if errors.Is(ronErr, game.ErrInvalidInputForState) {

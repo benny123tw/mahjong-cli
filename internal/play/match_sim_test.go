@@ -32,7 +32,8 @@ func fingerprint(m Model) string {
 // game waits for a decision. The first key that changes the game counts.
 var policies = map[string][]string{
 	"closed": {"t", "r", "d", " "},
-	"caller": {"t", "r", "k", "p", "c", "d", " "},
+	// The 2 picks a chi when the c opens the menu.
+	"caller": {"t", "r", "k", "p", "c", "d", "2", " "},
 }
 
 // playMatch plays one hanchan through Model.Update. Bots move on BotTickMsg.
