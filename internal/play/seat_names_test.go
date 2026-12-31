@@ -59,7 +59,7 @@ func tableInHand(t *testing.T, renderer Renderer, index int) Model {
 func TestSeatNamesFollowTheDealer(t *testing.T) {
 	for index, want := range windsByHand {
 		t.Run(want.hand, func(t *testing.T) {
-			m := tableInHand(t, UnicodeRenderer{}, index)
+			m := tableInHand(t, HanziRenderer{}, index)
 			screen := plain(resize(m, 100, 30).View().Content)
 			for _, text := range []string{
 				fmt.Sprintf("%s  ·  Honba %d", want.hand, index), // every hand was a draw
@@ -72,7 +72,7 @@ func TestSeatNamesFollowTheDealer(t *testing.T) {
 				wantShown(t, screen, text, 1)
 			}
 
-			screen = plain(resize(m, 60, 20).View().Content)
+			screen = plain(resize(m, 64, 24).View().Content)
 			wantShown(t, screen, " · "+want.you[:1]+" · 25000", 1)
 			wantShown(t, screen, "You ", 1)
 			wantShown(t, screen, want.you+" · 25000", 1)
@@ -83,20 +83,18 @@ func TestSeatNamesFollowTheDealer(t *testing.T) {
 	}
 }
 
-// TestSideLabelsStayOnOneRow covers the small terminals, where "South" and
-// "North" are too long for the label that "East" and "West" have.
 func TestSideLabelsStayOnOneRow(t *testing.T) {
-	for _, size := range []screenSize{{UnicodeRenderer{}, 60, 20}, {ASCIIRenderer{}, 64, 24}} {
+	for _, size := range screenSizes {
 		for index, want := range windsByHand {
 			t.Run(size.String()+"/"+want.hand, func(t *testing.T) {
 				m := resize(tableInHand(t, size.renderer, index), size.width, size.height)
-				kamiW, _, shimoW := m.zones()
+				sideW, _ := m.zones()
 				for _, side := range []struct {
 					label, place, wind string
 					room               int
 				}{
-					{m.renderKamichaColumn(), "Kamicha", want.kamicha, kamiW - 1}, // and a gap
-					{m.renderShimochaColumn(), "Shimocha", want.shimocha, shimoW},
+					{m.renderKamichaColumn(), "Kamicha", want.kamicha, sideW - 1}, // and a gap
+					{m.renderShimochaColumn(), "Shimocha", want.shimocha, sideW},
 				} {
 					label, _, _ := strings.Cut(plain(side.label), "\n")
 					for _, text := range []string{side.place, side.wind, "25000"} {
@@ -112,7 +110,7 @@ func TestSideLabelsStayOnOneRow(t *testing.T) {
 }
 
 func TestMeldMarkersNameTheWindOfTheSource(t *testing.T) {
-	m := tableInHand(t, UnicodeRenderer{}, 1) // the human is the dealer
+	m := tableInHand(t, HanziRenderer{}, 1) // the human is the dealer
 	for from, want := range map[game.Seat]string{
 		game.SeatEast:  "[N]",
 		game.SeatSouth: "[E]",
@@ -153,7 +151,7 @@ func TestEndPanelNamesTheWindsOfTheFinishedHand(t *testing.T) {
 		"draw": {game.OutcomeRyuukyoku{}, []string{"RYUUKYOKU"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := tableInHand(t, UnicodeRenderer{}, 1)
+			m := tableInHand(t, HanziRenderer{}, 1)
 			held := tiles(t, "1234m") // one tile for each seat, to tell the rows apart
 			for s := range game.Seat(4) {
 				m.game.SetTestHand(s, held[s:s+1])
@@ -167,7 +165,8 @@ func TestEndPanelNamesTheWindsOfTheFinishedHand(t *testing.T) {
 				points := fmt.Sprintf("%s %+d (→%d)",
 					name, m.pendingTransition.Deltas[s], m.pendingTransition.NewTotals[s])
 				wantShown(t, panel, points, 1)
-				row := lineWith(t, panel, face(m.renderer, held[s]))
+				at := theOnly(t, held[s], handTiles(panel, m.renderer, held[s]))
+				row := strings.Split(panel, "\n")[at.row]
 				if got := row[len(nonWinnerRowPrefix):]; !strings.HasPrefix(got, name+" ") {
 					t.Errorf("the row of seat %d does not start with %s: %q", s, name, row)
 				}
@@ -179,19 +178,8 @@ func TestEndPanelNamesTheWindsOfTheFinishedHand(t *testing.T) {
 	}
 }
 
-func lineWith(t *testing.T, screen, text string) string {
-	t.Helper()
-	for line := range strings.SplitSeq(screen, "\n") {
-		if strings.Contains(line, text) {
-			return line
-		}
-	}
-	t.Fatalf("no line with %q:\n%s", text, screen)
-	return ""
-}
-
 func TestStandingsNameTheWindsOfTheLastHand(t *testing.T) {
-	m := tableInHand(t, UnicodeRenderer{}, 1)
+	m := tableInHand(t, HanziRenderer{}, 1)
 	for s, points := range []int{31000, 500, 42000, 26500} {
 		m.match.SetTestScore(game.Seat(s), points)
 	}
@@ -215,7 +203,7 @@ func TestStandingsNameTheWindsOfTheLastHand(t *testing.T) {
 }
 
 func TestToimenRowShowsTheTilesInHand(t *testing.T) {
-	for _, renderer := range []Renderer{UnicodeRenderer{}, ASCIIRenderer{}} {
+	for _, renderer := range renderers {
 		for name, melds := range meldSets(t, game.SeatEast) {
 			t.Run(fmt.Sprintf("%T/%s", renderer, name), func(t *testing.T) {
 				m, g := newTable(t)
@@ -226,8 +214,8 @@ func TestToimenRowShowsTheTilesInHand(t *testing.T) {
 				held := tiles(t, noten)[3*len(melds):]
 				for _, hand := range [][]tile.Tile{held, append(held, tile.Tile{ID: tile.P1})} {
 					g.SetTestHand(game.SeatNorth, hand)
-					back := strings.TrimSpace(renderer.Back()[renderer.Lines()/2])
-					if got := strings.Count(m.renderToimenRow(), back); got != len(hand) {
+					back := plain(renderer.Back())
+					if got := len(places(m.renderToimenRow(), back)); got != len(hand) {
 						t.Errorf("%d tile backs, want %d", got, len(hand))
 					}
 				}

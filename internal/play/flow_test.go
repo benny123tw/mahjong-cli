@@ -38,7 +38,7 @@ func newTable(t *testing.T) (Model, *game.Game) {
 	for s := range game.Seat(4) {
 		g.SetTestHand(s, tiles(t, noten))
 	}
-	return NewWithMatch(UnicodeRenderer{}, match), g
+	return NewWithMatch(HanziRenderer{}, match), g
 }
 
 func openForClaims(t *testing.T, g *game.Game, from game.Seat, discard string) {
@@ -280,9 +280,10 @@ func TestStatusBarShowsEveryDoraIndicator(t *testing.T) {
 }
 
 func TestPlayScreenFitsTheTerminal(t *testing.T) {
-	for _, size := range []struct{ width, height int }{{60, 20}, {80, 24}, {100, 30}, {120, 36}} {
-		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
+	for _, size := range screenSizes {
+		t.Run(size.String(), func(t *testing.T) {
 			m, g := newTable(t)
+			m.renderer = size.renderer
 			g.SetTestHand(game.SeatSouth, tiles(t, "1111m47m147p147s12z"))
 			g.SetTestPond(game.SeatSouth, tiles(t, "9m"))
 			g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
@@ -313,7 +314,7 @@ func TestEndPanelShowsEveryScoreOn80Columns(t *testing.T) {
 	g := gm.CurrentGame()
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 	g.SetTestHand(game.SeatSouth, tiles(t, "19m19p19s12345677z"))
-	m := NewWithMatch(UnicodeRenderer{}, gm)
+	m := NewWithMatch(HanziRenderer{}, gm)
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m = pressKey(t, updated.(Model), "t")
 	screen := m.View().Content
@@ -502,18 +503,10 @@ func TestAHandWithoutAWinningShapeIsNotCalledYakuless(t *testing.T) {
 }
 
 func TestWinPanelShowsUradoraOnlyAfterRiichi(t *testing.T) {
-	for _, size := range []struct {
-		renderer      Renderer
-		width, height int
-	}{
-		{UnicodeRenderer{}, 60, 20},
-		{ASCIIRenderer{}, 64, 24},
-		{UnicodeRenderer{}, 80, 24},
-		{ASCIIRenderer{}, 80, 24},
-	} {
+	for _, size := range screenSizes {
 		for _, riichi := range []bool{false, true} {
 			t.Run(
-				fmt.Sprintf("%T/%d/riichi=%v", size.renderer, size.width, riichi),
+				fmt.Sprintf("%s/riichi=%v", size, riichi),
 				func(t *testing.T) {
 					gm := game.NewMatch(7)
 					g := gm.CurrentGame()
@@ -572,7 +565,7 @@ func TestWinPanelShowsTheUradoraOfTheWinner(t *testing.T) {
 			Tile:   g.Hand(game.SeatWest)[0],
 			Result: &calc.Result{Award: score.Compute(1, 30, false, true, false)},
 		}})
-		m := NewWithMatch(UnicodeRenderer{}, gm)
+		m := NewWithMatch(HanziRenderer{}, gm)
 		if got := strings.Contains(m.renderEndPanel(), "Ura-dora"); got != want {
 			t.Errorf("West wins, %s in riichi: ura-dora shown = %v, want %v",
 				m.windName(riichi), got, want)
@@ -587,16 +580,11 @@ func TestRiichiMarkerOnTheSeatLabel(t *testing.T) {
 		game.SeatWest:  Model.renderShimochaColumn,
 		game.SeatNorth: Model.renderToimenRow,
 	}
-	for _, size := range []struct {
-		renderer      Renderer
-		marker        string
-		width, height int
-	}{
-		{UnicodeRenderer{}, "[RIICHI]", 60, 20},
-		{ASCIIRenderer{}, "(riichi)", 64, 24},
-		{UnicodeRenderer{}, "[RIICHI]", 80, 24},
-		{ASCIIRenderer{}, "(riichi)", 80, 24},
-	} {
+	for _, size := range screenSizes {
+		marker := "[RIICHI]"
+		if _, ok := size.renderer.(ASCIIRenderer); ok {
+			marker = "(riichi)"
+		}
 		// The long pond makes the side columns the tallest part of their row.
 		for _, pond := range []string{"1234m", "123456789m1234p"} {
 			show := func(t *testing.T, riichi ...game.Seat) (Model, string) {
@@ -613,18 +601,18 @@ func TestRiichiMarkerOnTheSeatLabel(t *testing.T) {
 				m = updated.(Model)
 				return m, m.View().Content
 			}
-			name := fmt.Sprintf("%T/%d/%s", size.renderer, size.width, pond)
+			name := fmt.Sprintf("%s/%s", size, pond)
 			before, plain := show(t)
-			if strings.Contains(plain, size.marker) {
+			if strings.Contains(plain, marker) {
 				t.Errorf("%s: a marker without riichi:\n%s", name, plain)
 			}
 			for seat, zone := range zones {
 				t.Run(name+"/"+before.windName(seat), func(t *testing.T) {
 					m, screen := show(t, seat)
-					if !strings.Contains(zone(m), size.marker) {
+					if !strings.Contains(zone(m), marker) {
 						t.Errorf("the zone of the seat has no marker:\n%s", zone(m))
 					}
-					if n := strings.Count(screen, size.marker); n != 1 {
+					if n := strings.Count(screen, marker); n != 1 {
 						t.Errorf("%d markers on the screen, want 1:\n%s", n, screen)
 					}
 					// View pads a short layout, which would hide an added row.

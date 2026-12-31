@@ -13,7 +13,7 @@ golangci-lint run ./...
 
 - CI runs the newest golangci-lint, which can be stricter than an older local version.
 - Golden files are in `testdata/`. After an intended change, run `go test ./cmd ./internal/game -update` and read the diff.
-- To look at the screen, run `go run ./cmd/mahjong play --seed 42`. Add `--demo-end ron` for the end-of-hand panel. The smallest supported terminals are 60x20, and 64x24 with `--ascii`.
+- To look at the screen, run `go run ./cmd/mahjong play --seed 42`. Add `--demo-end ron` for the end-of-hand panel. The smallest supported terminal is 64x24. Check both tile styles, because `--ascii` draws the tiles in its own way.
 
 ## Design decisions
 

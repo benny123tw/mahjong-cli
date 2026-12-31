@@ -29,7 +29,7 @@ func TestKanKeyDeclaresAnkanWhenAvailable(t *testing.T) {
 	})
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 'k'})
 	mu := updated.(Model)
 
@@ -67,7 +67,7 @@ func TestKanKeyGreyedDuringRiichi(t *testing.T) {
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 	g.SetTestRiichiDeclared(game.SeatSouth, true)
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 'k'})
 	mu := updated.(Model)
 
@@ -102,7 +102,7 @@ func TestKanKeySubmitsMinkanInClaimWindow(t *testing.T) {
 		Discarder: game.SeatEast,
 	})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 'k'})
 	mu := updated.(Model)
 
@@ -163,7 +163,7 @@ func TestBotRonsOnHumanShouminkanChankan(t *testing.T) {
 
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 
-	m := NewWithGame(UnicodeRenderer{}, g)
+	m := NewWithGame(HanziRenderer{}, g)
 	// Human presses K → shouminkan declared, state transitions to AwaitingChankan.
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 'k'})
 	mu := updated.(Model)

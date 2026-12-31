@@ -16,11 +16,13 @@ import (
 // that fills the width is not centred.
 const spareColumns = 6
 
-// columnOf returns the screen column where the text starts.
-func columnOf(t *testing.T, screen, text string) int {
+// theOnly returns the place of a tile that has to be on the screen once.
+func theOnly(t *testing.T, x tile.Tile, found []place) place {
 	t.Helper()
-	before, _, _ := strings.Cut(lineWith(t, screen, text), text)
-	return lipgloss.Width(before)
+	if len(found) != 1 {
+		t.Fatalf("%s is on the screen %d times, want 1", x, len(found))
+	}
+	return found[0]
 }
 
 // The rows of the hands differ in length, because a winner has one tile more and
@@ -59,9 +61,12 @@ func TestEndPanelHandsStartInOneColumn(t *testing.T) {
 				}
 				screen := plain(m.View().Content)
 
-				want := columnOf(t, screen, face(size.renderer, first[0]))
+				column := func(x tile.Tile) int {
+					return theOnly(t, x, handTiles(screen, size.renderer, x)).col
+				}
+				want := column(first[0])
 				for s := range game.Seat(4) {
-					if got := columnOf(t, screen, face(size.renderer, first[s])); got != want {
+					if got := column(first[s]); got != want {
 						t.Errorf("the hand of %s starts in column %d, the first one in %d",
 							m.windName(s), got, want)
 					}
@@ -74,6 +79,38 @@ func TestEndPanelHandsStartInOneColumn(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Cards have no border, so two hands without a row between them look like one block.
+func TestEndPanelKeepsCardHandsApart(t *testing.T) {
+	first := tiles(t, "1234m")
+	for _, size := range screenSizes {
+		if size.renderer.Boxed() {
+			continue
+		}
+		t.Run(size.String(), func(t *testing.T) {
+			m := tableInHand(t, size.renderer, 0)
+			for s := range game.Seat(4) {
+				m.game.SetTestHand(s, append(tiles(t, "111222333444s"), first[s]))
+			}
+			m = resize(endHand(t, m, game.OutcomeRyuukyoku{}), size.width, size.height)
+			screen := m.View().Content
+			row := func(s game.Seat) int {
+				return theOnly(t, first[s], handTiles(screen, size.renderer, first[s])).row
+			}
+			for s := range game.Seat(3) {
+				if got := row(s+1) - row(s); got <= handRows {
+					t.Errorf(
+						"the hand of seat %d starts %d rows below the one before, want more than %d:\n%s",
+						s+1,
+						got,
+						handRows,
+						plain(screen),
+					)
+				}
+			}
+		})
 	}
 }
 
@@ -98,11 +135,10 @@ func TestRowsOfAPondStartInOneColumn(t *testing.T) {
 			}
 			screen := plain(m.View().Content)
 			for s, pond := range ponds {
-				perRow := m.widePondTilesPerRow()
-				text := func(i int) string {
-					return strings.TrimSpace(pondRendererFor(size.renderer).Tile(pond[i])[0])
+				column := func(x tile.Tile) int {
+					return theOnly(t, x, smallTiles(screen, size.renderer, x)).col
 				}
-				want, got := columnOf(t, screen, text(0)), columnOf(t, screen, text(perRow))
+				want, got := column(pond[0]), column(pond[m.widePondTilesPerRow()])
 				if got != want {
 					t.Errorf("row 2 of the pond of %s starts in column %d, row 1 in %d",
 						m.windName(s), got, want)

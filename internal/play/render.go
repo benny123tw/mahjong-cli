@@ -1,105 +1,123 @@
 package play
 
-import "github.com/benny123tw/mahjong-cli/internal/riichi/tile"
+import (
+	"image/color"
 
-// vs15 is the U+FE0E text-variation selector, appended to mahjong glyphs to
-// force monochrome presentation. Without it, terminals that default to
-// emoji-color rendering produce inconsistent cell widths and break layout.
-const vs15 = "︎"
+	"charm.land/lipgloss/v2"
 
-// Renderer produces the visual representation of a tile as a slice of lines.
-// All tiles produced by a single Renderer SHALL have the same Width and Lines.
-//
-// Implementations are immutable and selected once at startup.
+	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
+)
+
+// tileWidth is the width in columns of a face-up tile, in every style and form.
+const tileWidth = 4
+
+// Renderer draws tiles. It is selected once at startup.
 type Renderer interface {
-	Tile(t tile.Tile) []string
-	Back() []string
-	Width() int
-	Lines() int
+	// Tile is the form for hands, which has more than one row.
+	Tile(t tile.Tile, selected bool) string
+	// SmallTile is the one-row form for ponds and melds.
+	SmallTile(t tile.Tile) string
+	// Boxed reports whether Tile has a border. Without one, a row of tiles runs
+	// into the tiles above and below it.
+	Boxed() bool
+	// Back is a face-down tile.
+	Back() string
 }
 
-// UnicodeRenderer renders tiles using glyphs from the U+1F000 mahjong-tiles
-// block. Each glyph is followed by U+FE0E (VS-15) to force monochrome text
-// presentation; without it, many terminals render these as color emoji with
-// inconsistent cell widths that wreck horizontal layout.
-//
-// The Unicode block's tile order differs from the engine's tile-ID order, so
-// the lookup table reorders explicitly.
-type UnicodeRenderer struct{}
+// HanziRenderer draws tiles as ivory cards with Chinese characters, such as 五
+// over 萬.
+type HanziRenderer struct{}
 
-// unicodeTileGlyph maps each Tile.ID (0..33) to the corresponding Unicode
-// glyph in the U+1F000 block.
-//
-// Engine ID order: M1..M9, P1..P9, S1..S9, East, South, West, North, Haku,
-// Hatsu, Chun. Unicode block order: East..North, Chun, Hatsu, Haku, M1..M9,
-// S1..S9, P1..P9. So the table reorders accordingly.
-var unicodeTileGlyph = [tile.TileCount]rune{
-	0x1F007, 0x1F008, 0x1F009, 0x1F00A, 0x1F00B, 0x1F00C, 0x1F00D, 0x1F00E, 0x1F00F,
-	0x1F019, 0x1F01A, 0x1F01B, 0x1F01C, 0x1F01D, 0x1F01E, 0x1F01F, 0x1F020, 0x1F021,
-	0x1F010, 0x1F011, 0x1F012, 0x1F013, 0x1F014, 0x1F015, 0x1F016, 0x1F017, 0x1F018,
-	0x1F000, 0x1F001, 0x1F002, 0x1F003,
-	0x1F006, 0x1F005, 0x1F004,
+var (
+	inkBlack = lipgloss.Color("#22252b")
+	inkRed   = lipgloss.Color("#c1121f")
+	inkBlue  = lipgloss.Color("#1d4e9e")
+	inkGreen = lipgloss.Color("#1b7a3d")
+
+	cardStyle         = lipgloss.NewStyle().Background(lipgloss.Color("#f3ecd8"))
+	selectedCardStyle = lipgloss.NewStyle().Background(lipgloss.Color("#ffd166"))
+	cardEdgeColor     = lipgloss.Color("#a89f86")
+	cardBackStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("#3f8f6b"))
+)
+
+var hanziNumbers = [...]string{"一", "二", "三", "四", "五", "六", "七", "八", "九"}
+
+var hanziSuits = [...]struct {
+	name               string
+	numberInk, nameInk color.Color
+}{
+	tile.SuitMan: {"萬", inkBlack, inkRed},
+	tile.SuitPin: {"筒", inkBlue, inkBlue},
+	tile.SuitSou: {"索", inkGreen, inkGreen},
 }
 
-const unicodeBackGlyph rune = 0x1F02B
-
-func (UnicodeRenderer) Tile(t tile.Tile) []string {
-	return []string{string(unicodeTileGlyph[t.ID]) + vs15 + " "}
+var hanziHonors = [...]struct {
+	name string
+	ink  color.Color
+}{
+	{"東", inkBlack},
+	{"南", inkBlack},
+	{"西", inkBlack},
+	{"北", inkBlack},
+	{"白", inkBlack},
+	{"發", inkGreen},
+	{"中", inkRed},
 }
 
-func (UnicodeRenderer) Back() []string {
-	return []string{string(unicodeBackGlyph) + vs15 + " "}
+// hanziFace returns the two rows of the hand form and the row of the small form,
+// all without the edge. A red five is also underlined, because color alone does
+// not show on every terminal.
+func hanziFace(t tile.Tile, card lipgloss.Style) (top, bottom, small string) {
+	blank, bold := card.Render(" "), card.Bold(true)
+	if t.IsHonor() {
+		honor := hanziHonors[t.Rank()-1]
+		name := bold.Foreground(honor.ink).Render(honor.name) + blank
+		return name, card.Render("   "), name
+	}
+	suit := hanziSuits[t.Suit()]
+	number, name := bold.Foreground(suit.numberInk), bold.Foreground(suit.nameInk)
+	if t.Red {
+		number = bold.Foreground(inkRed).Underline(true)
+		name = number
+	}
+	suitName := name.Render(suit.name)
+	return number.Render(hanziNumbers[t.Rank()-1]) + blank,
+		suitName + blank,
+		number.Render(string('0'+rune(t.Rank()))) + suitName
 }
 
-// Width is the "tile slot" cell count: the glyph plus a trailing space so
-// adjacent tiles never touch regardless of font.
-//
-// Unicode property says the U+1F000 block is East Asian Wide (2 cells), but
-// real terminals/fonts disagree:
-//   - color-emoji fonts (Apple Color Emoji etc.) draw at 2 cells → slot = 3
-//   - monochrome fonts (Symbola, Noto Sans Symbols 2) draw at 1 cell → slot = 2
-//
-// The trailing space is the smallest single-character separator that keeps
-// tiles legible in both regimes; we report 3 for layout sizing because the
-// EAW-respecting terminal is the upper bound.
-func (UnicodeRenderer) Width() int { return 3 }
+func (HanziRenderer) Tile(t tile.Tile, selected bool) string {
+	card, edge := cardStyle, "▏"
+	if selected {
+		card, edge = selectedCardStyle, "▌"
+	}
+	edge = card.Foreground(cardEdgeColor).Render(edge)
+	top, bottom, _ := hanziFace(t, card)
+	return edge + top + "\n" + edge + bottom
+}
 
-func (UnicodeRenderer) Lines() int { return 1 }
+func (HanziRenderer) SmallTile(t tile.Tile) string {
+	_, _, small := hanziFace(t, cardStyle)
+	return cardStyle.Foreground(cardEdgeColor).Render("▏") + small
+}
 
-// ASCIIRenderer renders each tile as a 4-column × 3-row boxed form. The
-// inner label uses the tile's canonical string form (e.g., 1m, 5p, 0p, 1z).
+func (HanziRenderer) Boxed() bool { return false }
+
+func (HanziRenderer) Back() string { return cardBackStyle.Render("██ ") }
+
+// ASCIIRenderer draws tiles as boxes with the codes of the tiles, such as 5p.
 type ASCIIRenderer struct{}
 
-func (ASCIIRenderer) Tile(t tile.Tile) []string {
-	return []string{
-		"┌──┐",
-		"│" + t.String() + "│",
-		"└──┘",
+func (ASCIIRenderer) Tile(t tile.Tile, selected bool) string {
+	box := "┌──┐\n│" + t.String() + "│\n└──┘"
+	if selected {
+		return focusedTileStyle.Render(box)
 	}
+	return box
 }
 
-func (ASCIIRenderer) Back() []string {
-	return []string{
-		"┌──┐",
-		"│▓▓│",
-		"└──┘",
-	}
-}
+func (ASCIIRenderer) SmallTile(t tile.Tile) string { return "[" + t.String() + "]" }
 
-func (ASCIIRenderer) Width() int { return 4 }
-func (ASCIIRenderer) Lines() int { return 3 }
+func (ASCIIRenderer) Boxed() bool { return true }
 
-// ASCIIPondRenderer is a 4-column × 1-row compact form used inside per-seat
-// discard zones when --ascii is active. The full 3-row boxed form would
-// overflow the 24-row budget once four zones are rendered alongside the
-// player's hand. Compact form: `[1m]`, `[5p]`, `[1z]`.
-type ASCIIPondRenderer struct{}
-
-func (ASCIIPondRenderer) Tile(t tile.Tile) []string {
-	return []string{"[" + t.String() + "]"}
-}
-
-func (ASCIIPondRenderer) Back() []string { return []string{"[##]"} }
-
-func (ASCIIPondRenderer) Width() int { return 4 }
-func (ASCIIPondRenderer) Lines() int { return 1 }
+func (ASCIIRenderer) Back() string { return "┌──┐\n│▓▓│\n└──┘" }
