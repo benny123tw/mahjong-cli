@@ -9,6 +9,15 @@ const (
 	textQuit     = "Quit"
 	textMainKeys = "↑/↓ Move   Enter Select   Q Quit"
 
+	textSavedMatch    = "%s, %d honba, %d points"
+	textCannotRead    = "cannot be read"
+	textMatchNotSaved = "Not saved. Your progress is lost when you quit."
+
+	textReplace     = "Replace the saved match?"
+	textNo          = "No"
+	textYes         = "Yes"
+	textReplaceKeys = "↑/↓ Move   Enter Select   Esc Back"
+
 	textStart       = "Start"
 	textSeed        = "Seed"
 	textRandom      = "random"

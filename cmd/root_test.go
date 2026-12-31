@@ -4,6 +4,12 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/spf13/cobra"
+
+	"github.com/benny123tw/mahjong-cli/internal/menu"
+	"github.com/benny123tw/mahjong-cli/internal/store"
 )
 
 func TestRootPrintsTheHelpWithoutATerminal(t *testing.T) {
@@ -18,6 +24,37 @@ func TestRootPrintsTheHelpWithoutATerminal(t *testing.T) {
 	}
 	if stdout != help || !strings.Contains(help, "Available Commands:") {
 		t.Errorf("got:\n%s\nwant the help text:\n%s", stdout, help)
+	}
+}
+
+func TestTheRootSaysWhenTheMatchIsNotSaved(t *testing.T) {
+	for name, tt := range map[string]struct {
+		files  store.Store
+		stderr string // the start of the line
+	}{
+		"saved":     {store.New(t.TempDir()), ""},
+		"not saved": {store.Store{}, "Your progress is not saved: save match.json: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := menu.New(func() int64 { return 7 }, tt.files)
+			var updated tea.Model = m
+			for range 2 { // New game, then Start
+				updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			}
+			var stdout, stderr strings.Builder
+			cmd := &cobra.Command{}
+			cmd.SetOut(&stdout)
+			cmd.SetErr(&stderr)
+			printLastMatch(cmd, m)
+			if stdout.String() != "Seed: 7\n" {
+				t.Errorf("stdout = %q, want only the seed", stdout.String())
+			}
+			got := stderr.String()
+			lines := strings.Count(got, "\n")
+			if !strings.HasPrefix(got, tt.stderr) || lines != min(1, len(tt.stderr)) {
+				t.Errorf("stderr = %q, want one line with %q", got, tt.stderr)
+			}
+		})
 	}
 }
 

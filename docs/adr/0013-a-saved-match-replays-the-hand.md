@@ -25,7 +25,7 @@ Some rules need a reason:
 
 - **A pass is a decision only when the player could claim the tile.** Otherwise the game goes on without an answer, and `Space` only saves some time.
 - **The checksum describes the deal, then the position after each decision, and then the position in which the player has to decide again.** It does not follow each move of the bots, so a save between two of these moves still has a position that the replay comes through. When the player is the dealer, the deal also stands for their first tile.
-- **When the replay does not reach this position, the match goes back to the start of the hand.** The points and the round are kept, and the caller can tell the player. The same happens when a decision is illegal.
+- **When the replay does not reach this position, the match goes back to the start of the hand.** The points and the round are kept, and the play screen tells the player. The same happens when a decision is illegal.
 - **A match on the end-of-hand panel is saved at the start of the next hand.** A finished match has no save.
 - **The values are checked before they are used,** because a player can edit the file. Values that would break the game make the save unusable. The check does not stop a player who gives themselves more points.
 

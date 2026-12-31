@@ -55,8 +55,7 @@ func TestTheNextMatchUsesTheTiles(t *testing.T) {
 	m, _ := press(t, newMenu(t), "down enter right esc up enter enter")
 	checkMatchTiles(t, m, randomTestSeed, defaultRules, play.ASCIIRenderer{})
 
-	m, leave := press(t, m, "q")
-	m, _ = press(t, send(t, m, leave()), "down enter right esc up enter enter")
+	m, _ = press(t, leave(t, m), "down down enter right esc up enter enter down enter")
 	checkMatchTiles(t, m, randomTestSeed, defaultRules, play.HanziRenderer{})
 }
 
@@ -121,16 +120,16 @@ func TestAChangeReplacesAFileThatDoesNotCount(t *testing.T) {
 }
 
 func TestFailedWrite(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	dir := filepath.Join(t.TempDir(), "mahjong-cli")
 	for name, files := range map[string]store.Store{
 		"no config directory":      {},
-		"no directory at the path": store.New(file),
+		"no directory at the path": store.New(dir),
 	} {
 		t.Run(name, func(t *testing.T) {
 			before, _ := press(t, newMenuWith(t, files), "down enter")
+			if files != (store.Store{}) {
+				block(t, dir)
+			}
 			m, _ := press(t, before, "right")
 			want := strings.Replace(text(before), textChinese, textASCII, 1) +
 				"\n\n              Not saved. The change is lost when you quit."

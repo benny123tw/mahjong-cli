@@ -54,12 +54,17 @@ Settings sets the tile style: Chinese characters or ASCII. The menu keeps it in
 `~/Library/Application Support` on macOS, `~/.config` on Linux, or `%AppData%` on
 Windows.
 
-Continue is not available yet. When the input or the output is not a terminal,
-`mahjong` prints the help text.
+Continue goes on with the last match, also after you closed the terminal. The menu
+saves the match after every decision, in `match.json` next to the settings. There
+is one save, so New game asks before it replaces it. A finished match has no save.
+After an update, a match can go back to the start of its hand.
+
+When the input or the output is not a terminal, `mahjong` prints the help text.
 
 ### Play
 
-`mahjong play` starts a match at once, without the menu.
+`mahjong play` starts a match at once, without the menu. It neither reads nor writes
+the saved match.
 
 ```sh
 mahjong play                 # play a hanchan against three bots
@@ -126,7 +131,7 @@ default (toggle with `--no-akadora`). Ura-dora count for a winner in riichi.
 ```
 cmd/mahjong/               # binary entrypoint (main package)
 cmd/                       # cobra subcommands (play, calc, version, root)
-internal/menu/             # Bubble Tea TUI: main menu, new game, settings, hosts the play screen
+internal/menu/             # Bubble Tea TUI: main menu, new game, settings, saves and hosts a match
 internal/play/             # Bubble Tea TUI: model, render, keys, end panel
 internal/game/             # state machine, match progression, payouts, kan flow
 internal/store/            # settings and the saved match, as JSON files
