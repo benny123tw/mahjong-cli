@@ -1,0 +1,392 @@
+package menu
+
+import (
+	"math"
+	"os"
+	"os/exec"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/benny123tw/mahjong-cli/internal/game"
+	"github.com/benny123tw/mahjong-cli/internal/play"
+)
+
+// randomTestSeed is what the menu gets when it asks for a random seed.
+const randomTestSeed = 777
+
+func newMenu(t *testing.T) Model {
+	t.Helper()
+	return send(
+		t,
+		New(func() int64 { return randomTestSeed }),
+		tea.WindowSizeMsg{Width: 64, Height: 24},
+	)
+}
+
+func send(t *testing.T, m Model, msg tea.Msg) Model {
+	t.Helper()
+	updated, _ := m.Update(msg)
+	return updated.(Model)
+}
+
+var keyCodes = map[string]rune{
+	"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight,
+	"enter": tea.KeyEnter, "esc": tea.KeyEscape, "backspace": tea.KeyBackspace,
+}
+
+// press sends the keys, separated by spaces, and returns the command of the last
+// one.
+func press(t *testing.T, m Model, keys string) (Model, tea.Cmd) {
+	t.Helper()
+	var cmd tea.Cmd
+	for key := range strings.FieldsSeq(keys) {
+		msg := tea.KeyPressMsg{Code: keyCodes[key]}
+		switch {
+		case key == "ctrl+c":
+			msg = tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
+		case msg.Code == 0:
+			msg = tea.KeyPressMsg{Code: rune(key[0]), Text: key}
+		}
+		if msg.String() != key {
+			t.Fatalf("the test sends %q for %q", msg, key)
+		}
+		var updated tea.Model
+		updated, cmd = m.Update(msg)
+		m = updated.(Model)
+	}
+	return m, cmd
+}
+
+func typeText(t *testing.T, m Model, text string) Model {
+	t.Helper()
+	m, _ = press(t, m, strings.Join(strings.Split(text, ""), " "))
+	return m
+}
+
+var ansiStyle = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+func plain(m Model) string { return ansiStyle.ReplaceAllString(m.View().Content, "") }
+
+// text returns the screen without the styles and the empty space around it.
+func text(m Model) string {
+	lines := strings.Split(plain(m), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " ")
+	}
+	return strings.Trim(strings.Join(lines, "\n"), "\n")
+}
+
+// line returns the only line of the screen that contains the text.
+func line(t *testing.T, m Model, part string) string {
+	t.Helper()
+	var found []string
+	for l := range strings.SplitSeq(text(m), "\n") {
+		if strings.Contains(l, part) {
+			found = append(found, strings.TrimSpace(l))
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("%q is on %d lines, want 1:\n%s", part, len(found), text(m))
+	}
+	return found[0]
+}
+
+func isQuit(cmd tea.Cmd) bool { return cmd != nil && cmd() == tea.Quit() }
+
+// checkMatch compares the match on the screen with a new one from the seed and
+// the rules.
+func checkMatch(t *testing.T, m Model, seed int64, rules game.MatchOptions) {
+	t.Helper()
+	s, ok := m.screen.(matchScreen)
+	if !ok {
+		t.Fatalf("no match is showing:\n%s", text(m))
+	}
+	want, _ := play.NewWithMatch(play.HanziRenderer{}, game.NewMatchWithOptions(seed, rules)).
+		Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+	if !reflect.DeepEqual(s.table, want) {
+		t.Errorf("the match is not a new one with seed %d and %+v", seed, rules)
+	}
+	if m.Seed() != seed {
+		t.Errorf("Seed() = %d, want %d", m.Seed(), seed)
+	}
+}
+
+var defaultRules = game.MatchOptions{Akadora: true}
+
+func TestScreens(t *testing.T) {
+	mainMenu := newMenu(t)
+	newGame, _ := press(t, mainMenu, "enter")
+	for name, screen := range map[string]struct {
+		m    Model
+		want string
+	}{
+		"main menu": {mainMenu, `
+                       麻雀  MAHJONG
+
+                Continue
+              ▸ New game
+                Settings
+                Quit
+
+              ↑/↓ Move   Enter Select   Q Quit`},
+		"new game": {newGame, `
+                New game
+
+              ▸ Start
+                Seed         random
+                Length       ‹ Hanchan ›
+                Red fives    ‹ On ›
+
+              ↑/↓ Move   ←/→ Change   Enter Select   Esc Back`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, want := text(screen.m), strings.TrimPrefix(screen.want, "\n"); got != want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+func TestCursorSkipsTheGreyRows(t *testing.T) {
+	m := newMenu(t)
+	for _, step := range []struct{ key, want string }{
+		{"up", "▸ New game"}, // Continue is above
+		{"down", "▸ Quit"},   // over Settings
+		{"down", "▸ Quit"},
+		{"up", "▸ New game"},
+	} {
+		m, _ = press(t, m, step.key)
+		if got := line(t, m, "▸"); got != step.want {
+			t.Errorf("after %s, %q is selected, want %q", step.key, got, step.want)
+		}
+	}
+}
+
+func TestQuit(t *testing.T) {
+	for _, keys := range []string{"q", "down enter"} {
+		if _, cmd := press(t, newMenu(t), keys); !isQuit(cmd) {
+			t.Errorf("%s does not end the program", keys)
+		}
+	}
+}
+
+func TestCtrlCQuitsOnEveryScreen(t *testing.T) {
+	for name, keys := range map[string]string{
+		"main menu": "", "new game": "enter", "seed": "enter down", "match": "enter enter",
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := press(t, newMenu(t), keys)
+			if _, cmd := press(t, m, "ctrl+c"); !isQuit(cmd) {
+				t.Error("ctrl+c does not end the program")
+			}
+			m = send(t, m, tea.WindowSizeMsg{Width: 20, Height: 5})
+			if _, cmd := press(t, m, "ctrl+c"); !isQuit(cmd) {
+				t.Error("ctrl+c does not end the program in a small terminal")
+			}
+		})
+	}
+}
+
+func TestStartUsesTheOptions(t *testing.T) {
+	for keys, want := range map[string]struct {
+		seed  int64
+		rules game.MatchOptions
+	}{
+		"enter":                                     {randomTestSeed, defaultRules},
+		"down down right up up enter":               {randomTestSeed, game.MatchOptions{Akadora: true, EastOnly: true}},
+		"down down enter up up enter":               {randomTestSeed, game.MatchOptions{Akadora: true, EastOnly: true}},
+		"down down right left up up enter":          {randomTestSeed, defaultRules},
+		"down down down left up up up enter":        {randomTestSeed, game.MatchOptions{}},
+		"down 2 7 3 up enter":                       {273, defaultRules},
+		"down 2 7 3 enter enter":                    {273, defaultRules},
+		"down - 4 down right down left k k k enter": {-4, game.MatchOptions{EastOnly: true}},
+	} {
+		t.Run(keys, func(t *testing.T) {
+			m, _ := press(t, newMenu(t), "enter "+keys)
+			checkMatch(t, m, want.seed, want.rules)
+		})
+	}
+}
+
+func TestSeedInput(t *testing.T) {
+	for name, tt := range map[string]struct {
+		typed string
+		row   string // what the row shows
+		seed  int64  // 0 when the match must not start
+	}{
+		"number":            {"273", "273", 273},
+		"negative":          {"-273", "-273", -273},
+		"zero":              {"0", "random", randomTestSeed},
+		"zero in front":     {"007", "7", 7},
+		"zeros inside":      {"1001", "1001", 1001},
+		"other characters":  {"a1.x2-3+", "123", 123},
+		"largest":           {"9223372036854775807", "9223372036854775807", math.MaxInt64},
+		"smallest":          {"-9223372036854775808", "-9223372036854775808", math.MinInt64},
+		"too large":         {"9223372036854775808", "9223372036854775808  not valid", 0},
+		"too small":         {"-9223372036854775809", "-9223372036854775809  not valid", 0},
+		"more digits":       {"123456789012345678901234", "12345678901234567890  not valid", 0},
+		"more digits below": {"-123456789012345678901234", "-12345678901234567890  not valid", 0},
+		"only the sign":     {"-", "-  not valid", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := press(t, newMenu(t), "enter down")
+			m = typeText(t, m, tt.typed)
+			if got, want := line(t, m, textSeed), "▸ Seed         "+tt.row; got != want {
+				t.Errorf("the row is %q, want %q", got, want)
+			}
+			m, cmd := press(t, m, "up enter")
+			if tt.seed != 0 {
+				checkMatch(t, m, tt.seed, defaultRules)
+				return
+			}
+			if _, ok := m.screen.(newGame); !ok || cmd != nil || m.Seed() != 0 {
+				t.Error("the match starts")
+			}
+		})
+	}
+}
+
+func TestBackspace(t *testing.T) {
+	m, _ := press(t, newMenu(t), "enter down - 1 2 backspace")
+	if got, want := line(t, m, textSeed), "▸ Seed         -1"; got != want {
+		t.Errorf("the row is %q, want %q", got, want)
+	}
+	m, _ = press(t, m, "up backspace down backspace backspace backspace")
+	if got, want := line(t, m, textSeed), "▸ Seed         random"; got != want {
+		t.Errorf("the row is %q, want %q", got, want)
+	}
+}
+
+func TestPasteASeed(t *testing.T) {
+	for pasted, want := range map[string]string{
+		"273":                  "1273",
+		"\t273\n":              "1273",
+		"9223372036854775807":  "19223372036854775807  not valid",
+		"99999999999999999999": "1", // the seed would lose a digit
+		"-5":                   "1",
+		"2.5":                  "1",
+		"1e5":                  "1",
+		"":                     "1",
+	} {
+		t.Run(pasted, func(t *testing.T) {
+			m, _ := press(t, newMenu(t), "enter down 1")
+			m = send(t, m, tea.PasteMsg{Content: pasted})
+			if got, want := line(t, m, textSeed), "▸ Seed         "+want; got != want {
+				t.Errorf("the row is %q, want %q", got, want)
+			}
+		})
+	}
+	m, _ := press(t, newMenu(t), "enter")
+	m = send(t, m, tea.PasteMsg{Content: "273"})
+	if got, want := line(t, m, textSeed), "Seed         random"; got != want {
+		t.Errorf("a paste on another row changes the seed row to %q", got)
+	}
+}
+
+func TestEscGoesBackAndForgetsTheOptions(t *testing.T) {
+	m, _ := press(t, newMenu(t), "enter down 5 down right esc")
+	if got := line(t, m, "▸"); got != "▸ New game" {
+		t.Fatalf("after esc, %q is selected", got)
+	}
+	m, _ = press(t, m, "enter enter")
+	checkMatch(t, m, randomTestSeed, defaultRules)
+}
+
+func TestLeaveAMatchAndStartAnother(t *testing.T) {
+	t.Parallel()
+	started := newMenu(t)
+	m, tick := press(t, started, "enter down 7 up enter")
+	if tick == nil {
+		t.Fatal("the first turn belongs to a bot, but Init of the match was not called")
+	}
+	m, leave := press(t, m, "q")
+	if leave == nil {
+		t.Fatal("q does not leave the match")
+	}
+	m = send(t, m, leave())
+	if got := line(t, m, "▸"); got != "▸ New game" {
+		t.Fatalf("after the match, %q is selected", got)
+	}
+
+	// The tick of the first match is still on its way. It must not start a
+	// second chain of ticks in the next match, even with the same seed.
+	m, next := press(t, m, "enter down 7 up enter")
+	updated, cmd := m.Update(tick())
+	if cmd != nil {
+		t.Error("the tick of the left match makes the next one faster")
+	}
+	checkMatch(t, updated.(Model), 7, defaultRules)
+	if _, cmd = m.Update(next()); cmd == nil {
+		t.Error("the bots of the next match stop after their own tick")
+	}
+	if started.Seed() != 7 {
+		t.Errorf("Seed() of the first model = %d, want 7", started.Seed())
+	}
+}
+
+func TestMatchFollowsTheTerminalSize(t *testing.T) {
+	m, _ := press(t, newMenu(t), "enter enter")
+	m = send(t, m, tea.WindowSizeMsg{Width: 120, Height: 36})
+	checkMatch(t, m, randomTestSeed, defaultRules)
+}
+
+// everyScreen maps a name to the keys that lead there.
+var everyScreen = map[string]string{
+	"main menu":    "",
+	"new game":     "enter",
+	"longest seed": "enter down - " + strings.Repeat("9 ", 20) + "down right",
+	"match":        "enter enter",
+}
+
+func TestSmallestTerminal(t *testing.T) {
+	for name, keys := range everyScreen {
+		t.Run(name, func(t *testing.T) {
+			m, _ := press(t, newMenu(t), keys)
+			if w, h := lipgloss.Size(m.View().Content); w > 64 || h != 24 {
+				t.Errorf("the screen is %dx%d, want at most 64x24:\n%s", w, h, plain(m))
+			}
+			for _, size := range []tea.WindowSizeMsg{{Width: 63, Height: 24}, {Width: 64, Height: 23}} {
+				m = send(t, m, size)
+				table, _ := play.New(play.HanziRenderer{}).Update(size)
+				if got, want := m.View().Content, table.View().Content; got != want {
+					t.Errorf("at %v the menu says %q, the play screen %q", size, got, want)
+				}
+			}
+			if !m.View().AltScreen {
+				t.Error("the notice is not on the alternate screen")
+			}
+		})
+	}
+}
+
+// TestScreensFitWithWideArrows runs the test above in a new process, because
+// lipgloss reads the setting only when the program starts.
+func TestScreensFitWithWideArrows(t *testing.T) {
+	cmd := exec.CommandContext(
+		t.Context(),
+		os.Args[0],
+		"-test.v",
+		"-test.run=^TestSmallestTerminal$",
+	)
+	cmd.Env = append(os.Environ(), "RUNEWIDTH_EASTASIAN=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "--- PASS: TestSmallestTerminal/new_game") {
+		t.Error("the test did not run")
+	}
+}
+
+func TestEveryScreenIsOnTheAlternateScreen(t *testing.T) {
+	for name, keys := range everyScreen {
+		if m, _ := press(t, newMenu(t), keys); !m.View().AltScreen {
+			t.Errorf("%s is not on the alternate screen", name)
+		}
+	}
+}

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 2026-04-26.
+Accepted on 2026-04-26. Changed on 2027-01-01: a main menu hosts the play screen.
 
 ## Context
 
@@ -13,13 +13,14 @@ The project has a rules calculator (`mahjong calc`) and a terminal game (`mahjon
 Dependencies point one way:
 
 ```
-cmd -> internal/play -> internal/game -> internal/riichi/{calc,score,yaku,hand,tile}
+cmd -> internal/menu -> internal/play -> internal/game -> internal/riichi/{calc,score,yaku,hand,tile}
 ```
 
 - A package may skip a layer, but it never imports one to its left.
 - `internal/riichi` answers questions about one hand. It knows nothing about turns.
-- `internal/game` runs a hand and a match. It must not import `internal/play`, `cmd`, Bubble Tea, or Lip Gloss.
-- `internal/play` draws the game and turns key presses into engine inputs.
+- `internal/game` runs a hand and a match. It must not import `internal/menu`, `internal/play`, `cmd`, Bubble Tea, or Lip Gloss.
+- `internal/play` draws the game and turns key presses into engine inputs. It does not know the menu.
+- `internal/menu` starts a match and shows the play screen inside its own program.
 - The engine and the TUI are under `internal/`, so other modules cannot import them.
 
 We rejected game state inside the Bubble Tea model, because the rules would be harder to test and could not run on a server. We rejected a public `pkg/` API, because the API is still changing.

@@ -1,6 +1,14 @@
 package cmd
 
-import "github.com/spf13/cobra"
+import (
+	"fmt"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/term"
+	"github.com/spf13/cobra"
+
+	"github.com/benny123tw/mahjong-cli/internal/menu"
+)
 
 var rootCmd = &cobra.Command{
 	Use:   "mahjong",
@@ -9,6 +17,25 @@ var rootCmd = &cobra.Command{
 	// main prints the error. Usage is available with --help.
 	SilenceErrors: true,
 	SilenceUsage:  true,
+
+	DisableFlagsInUseLine: true,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		in, out := cmd.InOrStdin(), cmd.OutOrStdout()
+		if !isTerminal(in) || !isTerminal(out) {
+			return cmd.Help()
+		}
+		m := menu.New(randomSeed)
+		_, err := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(out)).Run()
+		if seed := m.Seed(); seed != 0 {
+			fmt.Fprintf(out, "Seed: %d\n", seed)
+		}
+		return err
+	},
+}
+
+func isTerminal(stream any) bool {
+	f, ok := stream.(term.File)
+	return ok && term.IsTerminal(f.Fd())
 }
 
 func Execute(info BuildInfo) error {
