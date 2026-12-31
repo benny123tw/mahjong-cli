@@ -73,3 +73,40 @@ func TestEndPanelHandsStartInOneColumn(t *testing.T) {
 		}
 	}
 }
+
+func TestRowsOfAPondStartInOneColumn(t *testing.T) {
+	for _, size := range screenSizes {
+		if size.height < 30 && size != (screenSize{UnicodeRenderer{}, 80, 24}) {
+			continue // the tight form has one row
+		}
+		t.Run(size.String(), func(t *testing.T) {
+			m := tableInHand(t, size.renderer, 0)
+			for s := range game.Seat(4) {
+				m.game.SetTestHand(s, tiles(t, "1112223334445s"))
+			}
+			ponds := map[game.Seat][]tile.Tile{
+				game.SeatNorth: tiles(t, "123456789p34z"),
+				HumanSeat:      tiles(t, "123456789m12z"),
+			}
+			for s, pond := range ponds {
+				m.game.SetTestPond(s, pond)
+			}
+			m = resize(m, size.width+spareColumns, size.height)
+			screen := plain(m.View().Content)
+			for s, pond := range ponds {
+				perRow := m.widePondTilesPerRow()
+				text := func(i int) string {
+					return strings.TrimSpace(pondRendererFor(size.renderer).Tile(pond[i])[0])
+				}
+				want, got := columnOf(t, screen, text(0)), columnOf(t, screen, text(perRow))
+				if got != want {
+					t.Errorf("row 2 of the pond of %s starts in column %d, row 1 in %d",
+						m.windName(s), got, want)
+				}
+			}
+			if t.Failed() {
+				t.Log("\n" + screen)
+			}
+		})
+	}
+}
