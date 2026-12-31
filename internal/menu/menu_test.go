@@ -364,6 +364,27 @@ func TestSmallestTerminal(t *testing.T) {
 	}
 }
 
+func TestKeysDoNothingBehindTheSizeNotice(t *testing.T) {
+	for name, keys := range everyScreen {
+		t.Run(name, func(t *testing.T) {
+			m, _ := press(t, newMenu(t), keys)
+			before := plain(m)
+			m = send(t, m, tea.WindowSizeMsg{Width: 64, Height: 23})
+			for key := range strings.FieldsSeq("enter down 5 esc q") {
+				var cmd tea.Cmd
+				if m, cmd = press(t, m, key); cmd != nil {
+					t.Errorf("%s does something", key)
+				}
+			}
+			m = send(t, m, tea.PasteMsg{Content: "5"})
+			m = send(t, m, tea.WindowSizeMsg{Width: 64, Height: 24})
+			if got := plain(m); got != before {
+				t.Errorf("got:\n%s\nwant the screen from before:\n%s", got, before)
+			}
+		})
+	}
+}
+
 // TestScreensFitWithWideArrows runs the test above in a new process, because
 // lipgloss reads the setting only when the program starts.
 func TestScreensFitWithWideArrows(t *testing.T) {

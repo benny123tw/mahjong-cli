@@ -45,10 +45,9 @@ go build -o mahjong ./cmd/mahjong
 mahjong                      # open the main menu
 ```
 
-New game sets the seed, the length, and the red fives of a match. The seed is any
-number that `--seed` takes, and an empty seed or 0 picks a random one. `Q` leaves
-the match and goes back to the menu. When the program ends, it prints the seed of
-the last match.
+New game sets the seed, the length, and the red fives of a match. The seed is a
+whole number, and an empty seed or 0 picks a random one. `Q` leaves the match and
+goes back to the menu. When the program ends, it prints the seed of the last match.
 
 Continue and Settings are not available yet. When the input or the output is not a
 terminal, `mahjong` prints the help text.

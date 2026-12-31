@@ -52,11 +52,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
+		if m.hidden() {
+			return m, nil
+		}
+	case tea.PasteMsg:
+		if m.hidden() {
+			return m, nil
+		}
 	}
 	var cmd tea.Cmd
 	m.screen, cmd = m.screen.update(&m, msg)
 	return m, cmd
 }
+
+// hidden reports whether the notice for a small terminal covers the screen. The
+// player must not change what they cannot see.
+func (m Model) hidden() bool { return play.SizeNotice(m.width, m.height) != "" }
 
 func (m Model) View() tea.View {
 	content := play.SizeNotice(m.width, m.height)
