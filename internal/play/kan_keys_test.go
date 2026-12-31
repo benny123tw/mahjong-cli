@@ -172,7 +172,7 @@ func TestBotRonsOnHumanShouminkanChankan(t *testing.T) {
 	}
 
 	// Bot tick fires the chankan dispatcher, which submits the bot's ron.
-	updated2, _ := mu.Update(BotTickMsg{})
+	updated2, _ := mu.Update(BotTickMsg{game: mu.game})
 	mu2 := updated2.(Model)
 	st, ok := mu2.game.State().(game.StateRoundOver)
 	if !ok {
