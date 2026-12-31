@@ -20,7 +20,7 @@ func (s mainMenu) rows() []row {
 	return []row{
 		mainContinue: {label: textContinue, off: true},
 		mainNewGame:  {label: textNewGame},
-		mainSettings: {label: textSettings, off: true},
+		mainSettings: {label: textSettings},
 		mainQuit:     {label: textQuit},
 	}
 }
@@ -39,6 +39,8 @@ func (s mainMenu) update(_ *Model, msg tea.Msg) (screen, tea.Cmd) {
 		switch s.cursor {
 		case mainNewGame:
 			return openNewGame(), nil
+		case mainSettings:
+			return settingsScreen{}, nil
 		case mainQuit:
 			return s, tea.Quit
 		}

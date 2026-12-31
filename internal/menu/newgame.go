@@ -129,7 +129,7 @@ func (s newGame) start(m *Model) (screen, tea.Cmd) {
 		seed = m.randomSeed()
 	}
 	match := game.NewMatchWithOptions(seed, s.rules)
-	return m.showMatch(play.NewWithMatch(play.HanziRenderer{}, match), seed)
+	return m.showMatch(play.NewWithMatch(m.settings.Renderer(), match), seed)
 }
 
 func (s newGame) view(m Model) string {

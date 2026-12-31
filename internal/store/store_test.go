@@ -254,9 +254,32 @@ func TestDefault(t *testing.T) {
 	}
 
 	setenv("")
-	if _, err := Default(); err == nil {
-		t.Error("no error without a config directory")
+	if s, err := Default(); err == nil || s != (Store{}) {
+		t.Errorf("got %+v, %v without a config directory, want the zero Store and an error", s, err)
 	}
+}
+
+func TestZeroStoreHasNoFiles(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range files {
+		if err := f.save(New(dir), value{Name: "of another program"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+	for _, f := range files {
+		var got value
+		if err := f.load(Store{}, &got); !errors.Is(err, fs.ErrNotExist) || got.Name != "" {
+			t.Errorf("%s: loaded %+v, %v, want fs.ErrNotExist", f.name, got, err)
+		}
+		if err := f.save(Store{}, value{}); err == nil {
+			t.Errorf("%s: the save did not fail", f.name)
+		}
+	}
+	if err := (Store{}).DeleteMatch(); err != nil {
+		t.Errorf("delete: %v", err)
+	}
+	checkFiles(t, dir, matchFile, settingsFile)
 }
 
 func checkFiles(t *testing.T, dir string, want ...string) {

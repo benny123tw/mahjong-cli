@@ -14,6 +14,7 @@ import (
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/play"
+	"github.com/benny123tw/mahjong-cli/internal/store"
 )
 
 // randomTestSeed is what the menu gets when it asks for a random seed.
@@ -21,9 +22,14 @@ const randomTestSeed = 777
 
 func newMenu(t *testing.T) Model {
 	t.Helper()
+	return newMenuWith(t, store.New(t.TempDir()))
+}
+
+func newMenuWith(t *testing.T, files store.Store) Model {
+	t.Helper()
 	return send(
 		t,
-		New(func() int64 { return randomTestSeed }),
+		New(func() int64 { return randomTestSeed }, files),
 		tea.WindowSizeMsg{Width: 64, Height: 24},
 	)
 }
@@ -99,17 +105,24 @@ func line(t *testing.T, m Model, part string) string {
 func isQuit(cmd tea.Cmd) bool { return cmd != nil && cmd() == tea.Quit() }
 
 // checkMatch compares the match on the screen with a new one from the seed and
-// the rules.
+// the rules, in the default tile style.
 func checkMatch(t *testing.T, m Model, seed int64, rules game.MatchOptions) {
+	t.Helper()
+	checkMatchTiles(t, m, seed, rules, play.HanziRenderer{})
+}
+
+func checkMatchTiles(
+	t *testing.T, m Model, seed int64, rules game.MatchOptions, tiles play.Renderer,
+) {
 	t.Helper()
 	s, ok := m.screen.(matchScreen)
 	if !ok {
 		t.Fatalf("no match is showing:\n%s", text(m))
 	}
-	want, _ := play.NewWithMatch(play.HanziRenderer{}, game.NewMatchWithOptions(seed, rules)).
+	want, _ := play.NewWithMatch(tiles, game.NewMatchWithOptions(seed, rules)).
 		Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 	if !reflect.DeepEqual(s.table, want) {
-		t.Errorf("the match is not a new one with seed %d and %+v", seed, rules)
+		t.Errorf("the match is not a new one with seed %d, %+v, and %T", seed, rules, tiles)
 	}
 	if m.Seed() != seed {
 		t.Errorf("Seed() = %d, want %d", m.Seed(), seed)
@@ -121,6 +134,7 @@ var defaultRules = game.MatchOptions{Akadora: true}
 func TestScreens(t *testing.T) {
 	mainMenu := newMenu(t)
 	newGame, _ := press(t, mainMenu, "enter")
+	settings, _ := press(t, mainMenu, "down enter")
 	for name, screen := range map[string]struct {
 		m    Model
 		want string
@@ -143,6 +157,12 @@ func TestScreens(t *testing.T) {
                 Red fives    ‹ On ›
 
               ↑/↓ Move   ←/→ Change   Enter Select   Esc Back`},
+		"settings": {settings, `
+                Settings
+
+              ▸ Tiles        ‹ Chinese ›
+
+              ↑/↓ Move   ←/→ Change   Esc Back`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got, want := text(screen.m), strings.TrimPrefix(screen.want, "\n"); got != want {
@@ -156,8 +176,10 @@ func TestCursorSkipsTheGreyRows(t *testing.T) {
 	m := newMenu(t)
 	for _, step := range []struct{ key, want string }{
 		{"up", "▸ New game"}, // Continue is above
-		{"down", "▸ Quit"},   // over Settings
+		{"down", "▸ Settings"},
 		{"down", "▸ Quit"},
+		{"down", "▸ Quit"},
+		{"up", "▸ Settings"},
 		{"up", "▸ New game"},
 	} {
 		m, _ = press(t, m, step.key)
@@ -168,7 +190,7 @@ func TestCursorSkipsTheGreyRows(t *testing.T) {
 }
 
 func TestQuit(t *testing.T) {
-	for _, keys := range []string{"q", "down enter"} {
+	for _, keys := range []string{"q", "down down enter"} {
 		if _, cmd := press(t, newMenu(t), keys); !isQuit(cmd) {
 			t.Errorf("%s does not end the program", keys)
 		}
@@ -178,6 +200,7 @@ func TestQuit(t *testing.T) {
 func TestCtrlCQuitsOnEveryScreen(t *testing.T) {
 	for name, keys := range map[string]string{
 		"main menu": "", "new game": "enter", "seed": "enter down", "match": "enter enter",
+		"settings": "down enter",
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, _ := press(t, newMenu(t), keys)
@@ -341,6 +364,7 @@ var everyScreen = map[string]string{
 	"new game":     "enter",
 	"longest seed": "enter down - " + strings.Repeat("9 ", 20) + "down right",
 	"match":        "enter enter",
+	"settings":     "down enter",
 }
 
 func TestSmallestTerminal(t *testing.T) {

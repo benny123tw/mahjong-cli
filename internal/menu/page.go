@@ -24,6 +24,7 @@ var (
 	rowStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
 	offStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 	keysStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	noteStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("196"))
 )
 
 type row struct {
@@ -54,7 +55,7 @@ func moveCursor(rows []row, cursor int, key string) int {
 	return cursor
 }
 
-// page draws a screen: the title, the rows, and the keys that work.
+// page draws a screen: the title, the rows, the keys that work, and the note.
 func (m Model) page(title string, rows []row, cursor int, keys string) string {
 	lines := []string{titleStyle.Render(title), ""}
 	for i, r := range rows {
@@ -68,7 +69,8 @@ func (m Model) page(title string, rows []row, cursor int, keys string) string {
 		label := lipgloss.PlaceHorizontal(labelWidth, lipgloss.Left, r.label)
 		lines = append(lines, style.Render(mark+label+r.value))
 	}
-	lines = append(lines, "", keysStyle.Render(keys))
+	// An empty note has a line too, so that the rows do not jump when it comes.
+	lines = append(lines, "", keysStyle.Render(keys), "", noteStyle.Render(m.note))
 	block := strings.Join(lines, "\n")
 
 	left := max(0, min((m.width-pageWidth)/2, m.width-lipgloss.Width(block)))
