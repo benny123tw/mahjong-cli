@@ -3,6 +3,8 @@ package game
 import (
 	"errors"
 	"fmt"
+	"math/bits"
+	"reflect"
 	"testing"
 
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
@@ -431,5 +433,75 @@ func TestRenchanDealsANewWall(t *testing.T) {
 	}
 	if _, again := deals(); second != again {
 		t.Errorf("the same match seed gave two different second hands")
+	}
+}
+
+func TestResumeMatchDealsTheSameHand(t *testing.T) {
+	m := NewMatchWithOptions(42, MatchOptions{Akadora: true})
+	for hand := range 7 {
+		start := m.HandStart()
+		resumed, err := ResumeMatch(start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(resumed, m) { // also the wall and its random generator
+			t.Fatalf("hand %d: %+v leads to another hand", hand, start)
+		}
+		if start.HandLabel() != m.HandLabel() {
+			t.Errorf("label = %s, want %s", start.HandLabel(), m.HandLabel())
+		}
+
+		var draw OutcomeRyuukyoku
+		if hand == 0 {
+			g := m.CurrentGame()
+			g.testSetHand(SeatSouth, append(tenpaiHandReady(), tile.Tile{ID: tile.EastWind}))
+			g.testSetState(StateAwaitingDiscard{Player: SeatSouth})
+			mustStep(t, g, InputDiscard{Index: 13, Riichi: true})
+			if got := m.HandStart(); got != start {
+				t.Errorf("a riichi changed the start of the hand from %+v to %+v", start, got)
+			}
+			draw.TenpaiPlayers = []Seat{SeatEast} // the dealer repeats
+		}
+		if _, err := m.AdvanceFromOutcome(draw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := m.HandStart()
+	if start.HandLabel() != "South 3" || start.Honba != 7 || start.RiichiSticks != 1 {
+		t.Errorf("the match went to %+v, want South 3 with 7 honba and a riichi stick", start)
+	}
+}
+
+func TestResumeMatchRefusesImpossibleHands(t *testing.T) {
+	for name, change := range map[string]func(*HandStart){
+		"negative hand index":        func(h *HandStart) { h.HandIndex = -1 },
+		"hand after South 4":         func(h *HandStart) { h.HandIndex = 8 },
+		"South in an East-only game": func(h *HandStart) { h.Options.EastOnly = true },
+		"fewer hands than the index": func(h *HandStart) { h.HandsPlayed = 4 },
+		"far too many hands":         func(h *HandStart) { h.HandsPlayed = maxHandsPlayed + 1 },
+		"negative honba":             func(h *HandStart) { h.Honba = -1 },
+		"more honba than hands":      func(h *HandStart) { h.Honba = 10 },
+		"no points":                  func(h *HandStart) { h.Scores = [numSeats]int{} },
+		"too many points":            func(h *HandStart) { h.Scores[0] += 100 },
+		"a seat below 0":             func(h *HandStart) { h.Scores = [numSeats]int{-100, 33000, 33000, 33100} },
+		"not a multiple of 100":      func(h *HandStart) { h.Scores[0]++; h.Scores[1]-- },
+		"negative sticks":            func(h *HandStart) { h.RiichiSticks = -1; h.Scores[0] += 2000 },
+		"sticks that overflow":       func(h *HandStart) { h.RiichiSticks += 1 << (bits.UintSize - 3) },
+		"points that overflow": func(h *HandStart) {
+			const quarter = 1 << (bits.UintSize - 2)
+			h.Scores = [numSeats]int{quarter, quarter, quarter, quarter + 99000}
+		},
+	} {
+		start := HandStart{
+			HandsPlayed: 9, HandIndex: 5, Honba: 2, RiichiSticks: 1,
+			Scores: [numSeats]int{25000, 25000, 25000, 24000},
+		}
+		if _, err := ResumeMatch(start); err != nil {
+			t.Fatal(err)
+		}
+		change(&start)
+		if _, err := ResumeMatch(start); err == nil {
+			t.Errorf("%s: no error for %+v", name, start)
+		}
 	}
 }
