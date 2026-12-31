@@ -14,7 +14,7 @@ import (
 
 // spareColumns makes a terminal wider than the smallest one of its tier. A screen
 // that fills the width is not centred.
-const spareColumns = 7
+const spareColumns = 6
 
 // columnOf returns the screen column where the text starts.
 func columnOf(t *testing.T, screen, text string) int {
@@ -54,6 +54,9 @@ func TestEndPanelHandsStartInOneColumn(t *testing.T) {
 					)
 				}
 				m = resize(endHand(t, m, outcome), size.width+spareColumns, size.height)
+				if w := lipgloss.Width(m.renderEndPanel()); w >= m.width {
+					t.Fatalf("the panel is %d columns wide and is not centred in %d", w, m.width)
+				}
 				screen := plain(m.View().Content)
 
 				want := columnOf(t, screen, face(size.renderer, first[0]))
@@ -76,9 +79,6 @@ func TestEndPanelHandsStartInOneColumn(t *testing.T) {
 
 func TestRowsOfAPondStartInOneColumn(t *testing.T) {
 	for _, size := range screenSizes {
-		if size.height < 30 && size != (screenSize{UnicodeRenderer{}, 80, 24}) {
-			continue // the tight form has one row
-		}
 		t.Run(size.String(), func(t *testing.T) {
 			m := tableInHand(t, size.renderer, 0)
 			for s := range game.Seat(4) {
@@ -91,7 +91,11 @@ func TestRowsOfAPondStartInOneColumn(t *testing.T) {
 			for s, pond := range ponds {
 				m.game.SetTestPond(s, pond)
 			}
-			m = resize(m, size.width+spareColumns, size.height)
+			// The tight form has one row. One more line keeps the smallest terminals out of it.
+			m = resize(m, size.width+spareColumns, size.height+1)
+			if w := lipgloss.Width(m.renderLayout()); w >= m.width {
+				t.Fatalf("the table is %d columns wide and is not centred in %d", w, m.width)
+			}
 			screen := plain(m.View().Content)
 			for s, pond := range ponds {
 				perRow := m.widePondTilesPerRow()
