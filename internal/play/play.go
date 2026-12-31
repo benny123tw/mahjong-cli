@@ -35,7 +35,17 @@ const botTickInterval = 250 * time.Millisecond
 
 // BotTickMsg fires periodically while the game is on a bot seat. The Update
 // handler consults game state and dispatches one bot decision per tick.
-type BotTickMsg struct{}
+//
+// A tick names its game. One that is still on its way when the player leaves
+// would otherwise make the bots of the next match play twice as fast.
+type BotTickMsg struct{ game *game.Game }
+
+// LeaveMsg says that the player leaves the match. A model that hosts the play
+// screen takes this message for itself. Without a host it comes back to Update,
+// which ends the program.
+type LeaveMsg struct{}
+
+func leave() tea.Msg { return LeaveMsg{} }
 
 // Layout sizing is breakpoint-derived (see layout.go: tierFor, zoneWidths,
 // pondTilesPerRow, minSize). Per-zone column budgets and pond density scale
@@ -99,7 +109,7 @@ func NewWithGame(renderer Renderer, g *game.Game) Model {
 	return Model{
 		game:     g,
 		renderer: renderer,
-	}
+	}.settle()
 }
 
 // NewWithMatch constructs a Model bound to a hanchan match. The active
@@ -110,7 +120,7 @@ func NewWithMatch(renderer Renderer, m *game.Match) Model {
 		match:    m,
 		game:     m.CurrentGame(),
 		renderer: renderer,
-	}.maybeAdvanceMatch()
+	}.settle()
 }
 
 // Hand returns the active hand tiles for the human player. When backed by a
@@ -149,11 +159,8 @@ func (m Model) AckText() string { return m.ackText }
 // (which is always the case in v1 — East draws first and the human is
 // South). No-op when running in fixture mode without a game.
 //
-// autoDrawHuman is called for its side-effect on the underlying *game.Game
-// pointer; the returned Model copy is intentionally discarded because Init's
-// signature returns a Cmd, not a Model.
+// It cannot change the model, so the constructors draw the human's first tile.
 func (m Model) Init() tea.Cmd {
-	m.autoDrawHuman()
 	return m.maybeBotTickCmd()
 }
 
@@ -163,7 +170,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		return m, nil
+	case LeaveMsg:
+		return m, tea.Quit
 	case BotTickMsg:
+		if msg.game != m.game {
+			return m, nil
+		}
 		if m.pendingTransition != nil {
 			return m, nil // the key press on the panel resumes the loop
 		}
@@ -192,7 +204,7 @@ func (m Model) handleKeyPress(key string) (tea.Model, tea.Cmd) {
 		return m, m.maybeBotTickCmd()
 	}
 	if key == "q" {
-		return m, tea.Quit
+		return m, leave
 	}
 	if m.match != nil && m.match.IsFinished() {
 		return m, nil
@@ -277,7 +289,7 @@ func (m Model) maybeBotTickCmd() tea.Cmd {
 	if !m.isBotTurn() {
 		return nil
 	}
-	return tea.Tick(botTickInterval, func(time.Time) tea.Msg { return BotTickMsg{} })
+	return tea.Tick(botTickInterval, func(time.Time) tea.Msg { return BotTickMsg{game: m.game} })
 }
 
 // isBotTurn reports whether the game goes on without the human: a bot has to

@@ -67,7 +67,7 @@ func playMatch(t *testing.T, seed int64, keys []string, check func(Model)) {
 				t.Fatalf("%d ticks on their way on a bot's turn, want 1", ticks)
 			}
 			ticks--
-			updated, cmd := m.Update(BotTickMsg{})
+			updated, cmd := m.Update(BotTickMsg{game: m.game})
 			m = updated.(Model)
 			schedule(cmd)
 		} else {

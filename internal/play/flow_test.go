@@ -48,7 +48,7 @@ func openForClaims(t *testing.T, g *game.Game, from game.Seat, discard string) {
 }
 
 func tick(m Model) Model {
-	updated, _ := m.Update(BotTickMsg{})
+	updated, _ := m.Update(BotTickMsg{game: m.game})
 	return updated.(Model)
 }
 
@@ -385,7 +385,7 @@ func TestMessageIsGoneWhenTheHumanHasToAct(t *testing.T) {
 		if !m.isBotTurn() {
 			break
 		}
-		updated, _ := m.Update(BotTickMsg{})
+		updated, _ := m.Update(BotTickMsg{game: m.game})
 		m = updated.(Model)
 	}
 	if m.isBotTurn() || m.ackText != "" {
