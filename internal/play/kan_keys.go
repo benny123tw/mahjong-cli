@@ -22,7 +22,8 @@ func (m Model) handleKan() Model {
 		}
 		return m
 	}
-	if _, err := m.game.Step(kans[0]); err != nil {
+	m, err := m.decide(decision{input: kans[0]})
+	if err != nil {
 		m.ackText = "kan: " + err.Error()
 		return m
 	}

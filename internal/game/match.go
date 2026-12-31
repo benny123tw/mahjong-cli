@@ -13,6 +13,10 @@ const (
 	eastOnlyLength = 4 // East 1-4
 )
 
+// maxHandsPlayed is far more than any match needs. It keeps a damaged file from
+// asking for an absurd honba.
+const maxHandsPlayed = 1000
+
 // ErrMatchAlreadyFinished is returned by Match.AdvanceFromOutcome when the
 // match has already terminated (all hands played or tobi).
 var ErrMatchAlreadyFinished = errors.New("game: match already finished")
@@ -41,8 +45,48 @@ type TransitionResult struct {
 // per-hand *Game. The struct gives room for future toggles (kuitan, atozuke,
 // etc.) without further constructor proliferation.
 type MatchOptions struct {
-	Akadora  bool
-	EastOnly bool // ends the match after East 4; the zero value is a hanchan
+	Akadora  bool `json:"akadora"`
+	EastOnly bool `json:"east_only"` // ends the match after East 4; the zero value is a hanchan
+}
+
+// length returns the number of hands in the match, without the repeats.
+func (o MatchOptions) length() int {
+	if o.EastOnly {
+		return eastOnlyLength
+	}
+	return hanchanLength
+}
+
+// HandStart is everything that a hand takes over from the match. Together with
+// the decisions of the player, it reproduces the hand (ADR 0013). The JSON names
+// are part of the format of a saved match.
+type HandStart struct {
+	Seed         int64         `json:"seed"`
+	Options      MatchOptions  `json:"options"`
+	HandsPlayed  int           `json:"hands_played"`
+	HandIndex    int           `json:"hand_index"`
+	Honba        int           `json:"honba"`
+	Scores       [numSeats]int `json:"scores"`
+	RiichiSticks int           `json:"riichi_sticks"`
+}
+
+// HandLabel returns the human-readable hand name ("East 1" .. "South 4").
+func (h HandStart) HandLabel() string { return handLabel(h.HandIndex) }
+
+// possible reports whether a running match can have these values. They can come
+// from a file that was damaged or edited.
+func (h HandStart) possible() bool {
+	points := 1000 * h.RiichiSticks
+	for _, p := range h.Scores {
+		if p < 0 || p > 100000 || p%100 != 0 {
+			return false
+		}
+		points += p
+	}
+	return h.RiichiSticks >= 0 && h.RiichiSticks <= 100 && points == 100000 &&
+		h.HandIndex >= 0 && h.HandIndex < h.Options.length() &&
+		h.HandsPlayed >= h.HandIndex && h.HandsPlayed <= maxHandsPlayed &&
+		h.Honba >= 0 && h.Honba <= h.HandsPlayed
 }
 
 // Match owns match-level state across multiple per-hand Games. The
@@ -85,6 +129,35 @@ func NewMatchWithOptions(seed int64, opts MatchOptions) *Match {
 	return m
 }
 
+// ResumeMatch starts a match at the given hand. It returns an error when no
+// running match can have these values.
+func ResumeMatch(start HandStart) (*Match, error) {
+	if !start.possible() {
+		return nil, errors.New("game: no running match has such a hand")
+	}
+	m := &Match{
+		honba:       start.Honba,
+		seed:        start.Seed,
+		opts:        start.Options,
+		handsPlayed: start.HandsPlayed,
+	}
+	m.goToHand(start.HandIndex)
+	m.deal()
+	m.currentGame.scores, m.currentGame.riichiSticks = start.Scores, start.RiichiSticks
+	return m, nil
+}
+
+// goToHand sets the hand index, and the dealer and the round wind that follow
+// from it.
+func (m *Match) goToHand(index int) {
+	m.handIndex = index
+	m.dealer = Seat(index % numSeats)
+	m.roundWind = tile.EastWind
+	if index >= 4 {
+		m.roundWind = tile.SouthWind
+	}
+}
+
 // deal starts the next hand. Points and riichi sticks carry over.
 func (m *Match) deal() {
 	g := NewWithDealerOptions(
@@ -121,6 +194,28 @@ func (m *Match) Honba() int { return m.honba }
 // agari winner takes them.
 func (m *Match) RiichiSticks() int { return m.currentGame.riichiSticks }
 
+// HandStart returns the start of the current hand. It stays the same until the
+// next hand.
+func (m *Match) HandStart() HandStart {
+	g := m.currentGame
+	start := HandStart{
+		Seed:         m.seed,
+		Options:      m.opts,
+		HandsPlayed:  m.handsPlayed,
+		HandIndex:    m.handIndex,
+		Honba:        m.honba,
+		Scores:       g.scores,
+		RiichiSticks: g.riichiSticks,
+	}
+	for s, declared := range g.riichiDeclared {
+		if declared { // the deposit was paid during the hand
+			start.Scores[s] += 1000
+			start.RiichiSticks--
+		}
+	}
+	return start
+}
+
 // CurrentGame returns the per-hand state machine. After IsFinished returns
 // true, this points at the just-finished hand for inspection.
 func (m *Match) CurrentGame() *Game { return m.currentGame }
@@ -135,12 +230,14 @@ func (m *Match) IsFinished() bool { return m.outcome != nil }
 func (m *Match) FinalOutcome() *MatchOutcome { return m.outcome }
 
 // HandLabel returns the human-readable hand name ("East 1" .. "South 4").
-func (m *Match) HandLabel() string {
+func (m *Match) HandLabel() string { return handLabel(m.handIndex) }
+
+func handLabel(index int) string {
 	round := "East"
-	if m.handIndex >= 4 {
+	if index >= 4 {
 		round = "South"
 	}
-	hand := (m.handIndex % 4) + 1
+	hand := (index % 4) + 1
 	return round + " " + string(rune('0'+hand))
 }
 
@@ -156,13 +253,7 @@ func (m *Match) SetTestRiichiSticks(n int) { m.currentGame.riichiSticks = n }
 // The dealer and round wind are recomputed (dealer = (handIndex % 4) East,
 // round = East for 0-3, South for 4-7).
 func (m *Match) SetTestHandIndex(idx int) {
-	m.handIndex = idx
-	m.dealer = Seat(idx % numSeats)
-	if idx < 4 {
-		m.roundWind = tile.EastWind
-	} else {
-		m.roundWind = tile.SouthWind
-	}
+	m.goToHand(idx)
 	m.handsPlayed = idx
 	m.deal()
 }
@@ -213,15 +304,15 @@ func (m *Match) AdvanceFromOutcome(o Outcome) (TransitionResult, error) {
 		}
 	}
 
-	length, reason := hanchanLength, "hanchan-complete"
+	reason := "hanchan-complete"
 	if m.opts.EastOnly {
-		length, reason = eastOnlyLength, "east-only-complete"
+		reason = "east-only-complete"
 	}
 	// A seat below 0 ends the match at once. After the last hand, tobi is still the
 	// reason.
 	if s := slices.IndexFunc(g.scores[:], func(p int) bool { return p < 0 }); s >= 0 {
 		m.outcome = &MatchOutcome{Reason: "tobi", BustSeat: Seat(s)}
-	} else if m.handIndex >= length {
+	} else if m.handIndex >= m.opts.length() {
 		m.outcome = &MatchOutcome{Reason: reason}
 	} else {
 		m.deal()

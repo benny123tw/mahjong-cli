@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 2026-05-02. Changed on 2026-12-30: a repeated hand gets a new wall.
+Accepted on 2026-05-02. Changed on 2026-12-30: a repeated hand gets a new wall. Changed on 2027-01-01: a saved match depends on this record.
 
 ## Context
 
@@ -22,6 +22,7 @@ We rejected random numbers from the operating system, because a match could then
 ## Consequences
 
 - The same seed, options, and decisions of the player give the same match. A bug report needs these three.
+- A saved match plays its current hand again in this way. See [0013](0013-a-saved-match-replays-the-hand.md).
 - One more random choice in a bot shifts all later random choices of that hand. Matches with an old seed can then go differently.
 - Hand 2 of seed 7 has the same wall as hand 1 of seed 8. This is harmless.
 

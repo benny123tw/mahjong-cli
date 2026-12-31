@@ -9,6 +9,7 @@
 //   - chi_keys.go  — the C key and the menu to choose a chi
 //   - endpanel.go  — the reveal panel after each hand
 //   - layout.go    — sizes for each terminal size
+//   - save.go      — the saved match and how to restore it
 //
 // The flow is single-threaded bubbletea: every key press routes through Update.
 // The engine in internal/game decides what is legal.
@@ -79,6 +80,10 @@ type Model struct {
 	// Update treats any keypress as "advance to next hand".
 	pendingTransition *game.TransitionResult
 
+	// saved is the match as Saved returns it. The zero value means that there is
+	// nothing to save.
+	saved SavedMatch
+
 	// choosingChi replaces the call footer with the menu of chis. The end of the
 	// call window closes it.
 	choosingChi bool
@@ -112,7 +117,7 @@ func NewWithGame(renderer Renderer, g *game.Game) Model {
 	}.settle()
 }
 
-// NewWithMatch constructs a Model bound to a hanchan match. The active
+// NewWithMatch constructs a Model bound to a match. The active
 // per-hand *Game is read through the match and is replaced after each
 // end-of-hand transition. This is the canonical entry point for `mahjong play`.
 func NewWithMatch(renderer Renderer, m *game.Match) Model {
@@ -120,7 +125,7 @@ func NewWithMatch(renderer Renderer, m *game.Match) Model {
 		match:    m,
 		game:     m.CurrentGame(),
 		renderer: renderer,
-	}.settle()
+	}.updateSave().settle() // the save starts with the deal, before the human draws
 }
 
 // Hand returns the active hand tiles for the human player. When backed by a
@@ -225,13 +230,13 @@ func (m Model) handleKeyPress(key string) (tea.Model, tea.Cmd) {
 }
 
 // settle does what needs no decision after an input: the human's draw, or the
-// end-of-hand panel.
+// end-of-hand panel. Then it brings the saved match up to date.
 func (m Model) settle() Model {
 	m = m.autoDrawHuman()
 	if m.game != nil {
 		m.cursor = min(m.cursor, max(0, len(m.game.Hand(HumanSeat))-1))
 	}
-	m = m.maybeAdvanceMatch()
+	m = m.maybeAdvanceMatch().updateSave()
 	return m
 }
 
@@ -321,6 +326,12 @@ func (m Model) handleBotTick() (tea.Model, tea.Cmd) {
 	if !m.isBotTurn() {
 		return m, nil
 	}
+	m = m.moveBot()
+	return m, m.maybeBotTickCmd()
+}
+
+// moveBot plays one bot action. It must be a bot's turn.
+func (m Model) moveBot() Model {
 	switch s := m.game.State().(type) {
 	case game.StateAwaitingDraw:
 		_, _ = m.game.Step(game.InputDraw{})
@@ -332,8 +343,10 @@ func (m Model) handleBotTick() (tea.Model, tea.Cmd) {
 	m = m.settle()
 	if !m.isBotTurn() {
 		m.ackText = ""
+		m.saved.Checksum = "" // the human has to decide in a new position
+		m = m.updateSave()
 	}
-	return m, m.maybeBotTickCmd()
+	return m
 }
 
 // dispatchBotDiscard runs the bot's discard-phase decisions in priority
@@ -447,7 +460,8 @@ func (m Model) submitClaims(human game.Claim) error {
 
 // claim submits the human's claim and shows the engine's error, if any.
 func (m Model) claim(c game.Claim) Model {
-	if err := m.submitClaims(c); err != nil {
+	m, err := m.decide(decision{claim: c})
+	if err != nil {
 		m.ackText = err.Error()
 	}
 	m.peekVisible = false
@@ -515,7 +529,8 @@ func (m Model) handleTsumo() Model {
 		m.ackText = "tsumo: not your turn"
 		return m
 	}
-	if _, err := m.game.Step(game.InputDeclareTsumo{}); err != nil {
+	m, err := m.decide(decision{input: game.InputDeclareTsumo{}})
+	if err != nil {
 		m.ackText = "tsumo: only after a draw"
 		switch {
 		case errors.Is(err, game.ErrYakulessWin):
@@ -531,7 +546,7 @@ func (m Model) handleDiscard(riichi bool) Model {
 	if !m.isHumanDiscard() {
 		return m
 	}
-	_, err := m.game.Step(game.InputDiscard{Index: m.cursor, Riichi: riichi})
+	m, err := m.decide(decision{input: game.InputDiscard{Index: m.cursor, Riichi: riichi}})
 	switch {
 	case errors.Is(err, game.ErrIllegalDiscard) && m.game.IsRiichiDeclared(HumanSeat):
 		m.ackText = "discard: only the drawn tile after riichi"
@@ -547,6 +562,12 @@ func (m Model) handleDiscard(riichi bool) Model {
 func (m Model) handlePass() Model {
 	switch m.game.State().(type) {
 	case game.StateAwaitingClaims, game.StateAwaitingChankan:
+		if m.isBotTurn() {
+			// Without a legal claim this is not a decision. The next bot tick would
+			// close the window in the same way.
+			m.peekVisible = false
+			return m.moveBot()
+		}
 		return m.claim(game.Claim{Kind: game.ClaimPass})
 	}
 	return m
