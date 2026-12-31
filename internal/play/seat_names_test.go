@@ -140,15 +140,15 @@ func TestEndPanelNamesTheWindsOfTheFinishedHand(t *testing.T) {
 	}{
 		"ron of the human": {
 			game.OutcomeRon{Winner: HumanSeat, Loser: game.SeatWest, Tile: five, Result: won},
-			[]string{"RON — East (you) wins on 5p from South", "\n[W] East (you) "},
+			[]string{"RON — East (you) wins on 5p from South", "\nWIN East (you) "},
 		},
 		"ron from the human": {
 			game.OutcomeRon{Winner: game.SeatEast, Loser: HumanSeat, Tile: five, Result: won},
-			[]string{"RON — North wins on 5p from East (you)", "\n[W] North "},
+			[]string{"RON — North wins on 5p from East (you)", "\nWIN North "},
 		},
 		"tsumo of a bot": {
 			game.OutcomeTsumo{Winner: game.SeatNorth, Tile: five, Result: won},
-			[]string{"TSUMO — West wins on 5p", "\n[W] West "},
+			[]string{"TSUMO — West wins on 5p", "\nWIN West "},
 		},
 		"draw": {game.OutcomeRyuukyoku{}, []string{"RYUUKYOKU"}},
 	} {

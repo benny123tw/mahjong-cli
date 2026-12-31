@@ -1581,7 +1581,7 @@ func TestEndPanelRonRevealsHandsAndYakuBreakdown(t *testing.T) {
 
 // TestEndPanelRonWinningTileIsHighlighted asserts the winning tile in the
 // winner's hand row is bold (ANSI \x1b[1m) and that the winner's row begins
-// with "[W] ".
+// with "WIN ".
 func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
@@ -1657,29 +1657,14 @@ func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
 	// The presence of this exact prefix immediately before the winning
 	// glyph in the winner's row is the highlight signal.
 	const focusedSGR = "\x1b[1;38;5;212m"
-	r := UnicodeRenderer{}
-	winGlyph := strings.Join(r.Tile(tile.Tile{ID: tile.P5}), "\n")
+	winGlyph := strings.Join(UnicodeRenderer{}.Tile(tile.Tile{ID: tile.P5}), "\n")
 
-	southIdx := strings.Index(view, "South")
-	if southIdx < 0 {
-		t.Fatalf("end panel does not mention South. View:\n%s", view)
+	row := lineWith(t, view, "WIN ")
+	if !strings.HasPrefix(plain(row), "WIN South (you) ") {
+		t.Errorf("the winner's row does not begin with WIN South (you): %q", row)
 	}
-	tail := view[southIdx:]
-	beforeWin, _, found := strings.Cut(tail, winGlyph)
-	if !found {
-		t.Fatalf("winning glyph not present in South's row. View:\n%s", view)
-	}
-	if !strings.Contains(beforeWin, focusedSGR) {
-		t.Errorf(
-			"no focused-tile SGR before the winning %s glyph; expected highlight. "+
-				"beforeWin=%q",
-			winGlyph, beforeWin,
-		)
-	}
-
-	// Winner row begins with "[W] " (after stripping leading style escapes).
-	if !strings.Contains(view, "[W] ") {
-		t.Errorf("winner-row prefix [W] missing. View:\n%s", view)
+	if n := strings.Count(row, focusedSGR); n != 1 || !strings.Contains(row, focusedSGR+winGlyph) {
+		t.Errorf("want only the winning %s highlighted in the winner's row: %q", winGlyph, row)
 	}
 }
 

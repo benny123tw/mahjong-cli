@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 )
 
@@ -65,5 +67,5 @@ func renderPondZone(discards []tile.Tile, r Renderer, tilesPerRow int) string {
 	if tilesPerRow >= pondMaxVisibleTiles {
 		return strings.Join(lines, " ")
 	}
-	return strings.Join(lines, "\n")
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
