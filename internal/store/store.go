@@ -3,6 +3,7 @@
 package store
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -46,7 +47,9 @@ func Default() (Store, error) {
 //
 // The error is fs.ErrNotExist when there is no file, and ErrDamaged when the
 // file cannot be used. After any error v is unchanged. A field that is not in
-// the file also keeps its value, so v can hold the defaults before the call.
+// the file also keeps its value, so v can hold the defaults before the call. The
+// defaults must not hide a pointer in an interface field, because the check of
+// the file does not see its type.
 func (s Store) LoadSettings(v any) error {
 	return s.load(settingsFile, v)
 }
@@ -81,6 +84,10 @@ func (s Store) load(name string, v any) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
+	}
+	// json.Unmarshal accepts null for every type and leaves v as it was.
+	if string(bytes.TrimSpace(data)) == "null" {
+		return fmt.Errorf("%s: %w: it holds only null", path, ErrDamaged)
 	}
 	// json.Unmarshal goes on after a field of the wrong type and fills the
 	// rest, so try the file on an empty value before touching v.

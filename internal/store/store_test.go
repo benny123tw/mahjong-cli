@@ -112,6 +112,7 @@ func TestLoadDamaged(t *testing.T) {
 		"not JSON":        "name = x",
 		"more data after": `{"name": "x"} {"name": "y"}`,
 		"another type":    `["x"]`,
+		"null":            " null\n", // json.Unmarshal takes it for any value
 		// The other fields are fine, and must not reach the caller.
 		"field of another type": `{"name": "x", "count": "one", "tiles": [9, 9]}`,
 	} {
