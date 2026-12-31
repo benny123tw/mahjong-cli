@@ -1,7 +1,7 @@
 # mahjong-cli
 
-A Japanese riichi mahjong CLI: an interactive terminal game (`mahjong play`) and
-a hand-calculator (`mahjong calc`). Built in Go with Bubble Tea and Lip Gloss.
+A Japanese riichi mahjong CLI: an interactive terminal game (`mahjong`) and a
+hand-calculator (`mahjong calc`). Built in Go with Bubble Tea and Lip Gloss.
 
 The play screen is a full hanchan (East and South rounds) or a short East-only
 match against three bots; the calculator analyzes a 13- or 14-tile hand and
@@ -39,7 +39,22 @@ go build -o mahjong ./cmd/mahjong
 
 ## Usage
 
+### Main menu
+
+```sh
+mahjong                      # open the main menu
+```
+
+New game sets the seed, the length, and the red fives of a match. The seed is a
+whole number, and an empty seed or 0 picks a random one. `Q` leaves the match and
+goes back to the menu. When the program ends, it prints the seed of the last match.
+
+Continue and Settings are not available yet. When the input or the output is not a
+terminal, `mahjong` prints the help text.
+
 ### Play
+
+`mahjong play` starts a match at once, without the menu.
 
 ```sh
 mahjong play                 # play a hanchan against three bots
@@ -70,7 +85,7 @@ five is red and underlined. The terminal needs at least 64 columns and 24 rows.
 | `K`       | Kan — ankan or shouminkan on your turn; minkan in the call window                 |
 | `Spc`     | Pass the call window                                                              |
 | `?`       | Peek — toggle the waits, or the shanten when the hand is not tenpai               |
-| `Q`       | Quit                                                                              |
+| `Q`       | Quit, or go back to the main menu                                                 |
 
 The drawn tile is rendered with a one-tile gap separating it from the
 sorted main hand; the cursor automatically jumps to it after each draw
@@ -103,6 +118,7 @@ default (toggle with `--no-akadora`). Ura-dora count for a winner in riichi.
 ```
 cmd/mahjong/               # binary entrypoint (main package)
 cmd/                       # cobra subcommands (play, calc, version, root)
+internal/menu/             # Bubble Tea TUI: main menu, new game, hosts the play screen
 internal/play/             # Bubble Tea TUI: model, render, keys, end panel
 internal/game/             # state machine, match progression, payouts, kan flow
 internal/store/            # settings and the saved match, as JSON files

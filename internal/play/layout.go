@@ -1,6 +1,7 @@
 package play
 
 import (
+	"fmt"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -81,6 +82,19 @@ func pondTilesPerRow(tier Tier) int {
 // dimensions to resize to.
 func minSize() (w, h int) {
 	return tierMinSize(TierFloor)
+}
+
+// SizeNotice returns the text that replaces a screen when the terminal is too
+// small, and "" when it is large enough or when its size is not known yet.
+func SizeNotice(width, height int) string {
+	if _, ok := tierFor(width, height); ok || width == 0 {
+		return ""
+	}
+	minW, minH := minSize()
+	return fmt.Sprintf(
+		"Terminal too small — need %d×%d, got %d×%d.\nResize the terminal and try again.",
+		minW, minH, width, height,
+	)
 }
 
 // tierMinSize returns the (minWidth, minHeight) thresholds for a tier. View

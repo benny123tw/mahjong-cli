@@ -618,15 +618,8 @@ func (m Model) RenderCallFooter() string {
 }
 
 func (m Model) View() tea.View {
-	if m.width > 0 {
-		if _, ok := tierFor(m.width, m.height); !ok {
-			minW, minH := minSize()
-			notice := fmt.Sprintf(
-				"Terminal too small — need %d×%d, got %d×%d.\nResize the terminal and try again.",
-				minW, minH, m.width, m.height,
-			)
-			return tea.NewView(notice)
-		}
+	if notice := SizeNotice(m.width, m.height); notice != "" {
+		return tea.NewView(notice)
 	}
 
 	var body string
