@@ -104,6 +104,7 @@ cmd/mahjong/               # binary entrypoint (main package)
 cmd/                       # cobra subcommands (play, calc, version, root)
 internal/play/             # Bubble Tea TUI: model, render, keys, end panel
 internal/game/             # state machine, match progression, payouts, kan flow
+internal/store/            # settings and the saved match, as JSON files
 internal/riichi/
   ├── tile/                # tile types, parser, sort
   ├── hand/                # decomposition, shanten, machi
