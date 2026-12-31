@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 )
@@ -60,7 +62,7 @@ func saveAndRestore(t *testing.T, m Model) (Model, SavedMatch) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !exact {
+	if !exact || restored.ackText != "" {
 		t.Fatalf("the replay of %s did not reach the position\n%s", data, position(m))
 	}
 	if last := len(restored.Hand()) - 1; restored.isHumanDiscard() && restored.cursor != last {
@@ -324,6 +326,34 @@ func TestRestoreGoesBackToTheStartOfTheHand(t *testing.T) {
 			// The next save must not bring the damage back.
 			saveAndRestore(t, restored)
 		})
+	}
+}
+
+func TestTheScreenSaysThatTheHandStartsAgain(t *testing.T) {
+	const message = "[cannot restore the position — the hand starts again]"
+	for name, seed := range map[string]int64{"discard": 4, "call": 169} {
+		for _, size := range screenSizes {
+			t.Run(name+"/"+size.String(), func(t *testing.T) {
+				saved := NewWithMatch(size.renderer, game.NewMatch(seed)).saved
+				saved.Checksum = "1"
+				m, _, err := Restore(size.renderer, saved)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := m.RenderCallFooter() != ""; got != (name == "call") {
+					t.Fatalf("a tile is open for claims: %v", got)
+				}
+				updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+				m = updated.(Model)
+				if m.Init() != nil {
+					t.Error("the bots move and clear the message")
+				}
+				wantShown(t, wantFit(t, m.View().Content, size), message, 1)
+				if m = pressKey(t, m, "left"); m.ackText != "" {
+					t.Error("the message stays after the next key")
+				}
+			})
+		}
 	}
 }
 

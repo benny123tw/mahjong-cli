@@ -215,6 +215,45 @@ func TestDamagedSettingsDoNotStopPlay(t *testing.T) {
 	}
 }
 
+// The test plays on the screen that the command opens, because it has no terminal
+// for the command itself.
+func TestPlayDoesNotTouchTheSavedMatch(t *testing.T) {
+	path := filepath.Join(filepath.Dir(tempSettings(t)), "match.json")
+	playSome := func() {
+		resetPlayFlags(t)
+		if _, _, err := runWithArgs(t, []string{"play", "--demo-end", "foo"}); err == nil {
+			t.Fatal("the command does not stop before the screen opens")
+		}
+		var m tea.Model = play.NewWithMatch(
+			tileRenderer(playCmd), game.NewMatchWithOptions(4, matchOptions()),
+		)
+		tick := m.Init()()
+		for range 20 {
+			m, _ = m.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+			m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
+			m, _ = m.Update(tick)
+		}
+		if saved, _ := m.(play.Model).Saved(); saved.Decisions == "" {
+			t.Fatal("the player did not decide anything")
+		}
+		m.Update(play.LeaveMsg{})
+	}
+
+	playSome()
+	if files, err := os.ReadDir(filepath.Dir(path)); err != nil || len(files) > 0 {
+		t.Errorf("the directory holds %v, %v, want nothing", files, err)
+	}
+
+	const content = `{"version": 1`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	playSome()
+	if got, err := os.ReadFile(path); err != nil || string(got) != content {
+		t.Errorf("the save is now %q, %v", got, err)
+	}
+}
+
 func TestRandomSeedReturnsNonZeroInTypicalRuns(t *testing.T) {
 	// Cosmetic sanity check: the OS PRNG should produce a non-zero int64
 	// in normal conditions. A zero return is the documented fallback for

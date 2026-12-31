@@ -28,11 +28,19 @@ var rootCmd = &cobra.Command{
 		files, _ := store.Default() // the menu says when it cannot save
 		m := menu.New(randomSeed, files)
 		_, err := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(out)).Run()
-		if seed := m.Seed(); seed != 0 {
-			fmt.Fprintf(out, "Seed: %d\n", seed)
-		}
+		printLastMatch(cmd, m)
 		return err
 	},
+}
+
+// printLastMatch prints what the player has to know after the menu has closed.
+func printLastMatch(cmd *cobra.Command, m menu.Model) {
+	if seed := m.Seed(); seed != 0 {
+		fmt.Fprintf(cmd.OutOrStdout(), "Seed: %d\n", seed)
+	}
+	if err := m.SaveError(); err != nil {
+		fmt.Fprintln(cmd.ErrOrStderr(), "Your progress is not saved:", err)
+	}
 }
 
 func isTerminal(stream any) bool {

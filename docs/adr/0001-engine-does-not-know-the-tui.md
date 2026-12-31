@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 2026-04-26. Changed on 2027-01-01: a main menu hosts the play screen, and keeps the settings in files.
+Accepted on 2026-04-26. Changed on 2027-01-01: a main menu hosts the play screen, and keeps the settings and the saved match in files.
 
 ## Context
 
@@ -20,7 +20,7 @@ cmd -> internal/menu -> internal/play -> internal/game -> internal/riichi/{calc,
 - `internal/riichi` answers questions about one hand. It knows nothing about turns.
 - `internal/game` runs a hand and a match. It must not import `internal/menu`, `internal/play`, `cmd`, Bubble Tea, or Lip Gloss.
 - `internal/play` draws the game and turns key presses into engine inputs. It does not know the menu.
-- `internal/menu` starts a match and shows the play screen inside its own program. It also owns the settings, and `cmd` reads them through it.
+- `internal/menu` starts a match and shows the play screen inside its own program. It also owns the saved match and the settings, and `cmd` reads the settings through it.
 - `internal/store` reads and writes files, and does not know what they hold. Only `cmd` and `internal/menu` import it, so the engine and the play screen never touch a file.
 - The engine and the TUI are under `internal/`, so other modules cannot import them.
 

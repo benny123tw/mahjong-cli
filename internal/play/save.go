@@ -67,8 +67,8 @@ func (m Model) Saved() (SavedMatch, bool) {
 // so it shows the next decision of the human or the end-of-hand panel.
 //
 // exact is false when the replay did not come through the saved position. The
-// match is then back at the start of the hand. After an error the save cannot be
-// used at all.
+// match is then back at the start of the hand, and the footer says so. After an
+// error the save cannot be used at all.
 func Restore(renderer Renderer, s SavedMatch) (m Model, exact bool, err error) {
 	match, err := s.startHand()
 	if err != nil {
@@ -78,6 +78,7 @@ func Restore(renderer Renderer, s SavedMatch) (m Model, exact bool, err error) {
 	if !exact {
 		match, _ = s.startHand()
 		m = NewWithMatch(renderer, match).skipBots()
+		m.ackText = "cannot restore the position — the hand starts again"
 	}
 	return m.focusDrawnTile(), exact, nil
 }

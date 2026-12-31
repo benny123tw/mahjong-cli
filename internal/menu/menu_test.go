@@ -41,8 +41,14 @@ func send(t *testing.T, m Model, msg tea.Msg) Model {
 }
 
 var keyCodes = map[string]rune{
-	"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight,
-	"enter": tea.KeyEnter, "esc": tea.KeyEscape, "backspace": tea.KeyBackspace,
+	"up":        tea.KeyUp,
+	"down":      tea.KeyDown,
+	"left":      tea.KeyLeft,
+	"right":     tea.KeyRight,
+	"enter":     tea.KeyEnter,
+	"esc":       tea.KeyEscape,
+	"backspace": tea.KeyBackspace,
+	"space":     tea.KeySpace,
 }
 
 // press sends the keys, separated by spaces, and returns the command of the last
@@ -135,6 +141,13 @@ func TestScreens(t *testing.T) {
 	mainMenu := newMenu(t)
 	newGame, _ := press(t, mainMenu, "enter")
 	settings, _ := press(t, mainMenu, "down enter")
+	savedMatch := menuWithSave(t, newSave(func(s *play.SavedMatch) {
+		s.HandIndex, s.HandsPlayed, s.Honba = 5, 7, 1
+		s.Scores = [4]int{20000, 31400, 24300, 24300}
+	}))
+	replace, _ := press(t, savedMatch, "down enter enter")
+	longest := menuWithSave(t, longestSave())
+	unusable := menuWithSave(t, play.SavedMatch{})
 	for name, screen := range map[string]struct {
 		m    Model
 		want string
@@ -148,6 +161,40 @@ func TestScreens(t *testing.T) {
                 Quit
 
               ↑/↓ Move   Enter Select   Q Quit`},
+		"saved match": {savedMatch, `
+                       麻雀  MAHJONG
+
+              ▸ Continue     South 2, 1 honba, 31400 points
+                New game
+                Settings
+                Quit
+
+              ↑/↓ Move   Enter Select   Q Quit`},
+		"longest saved match": {longest, `
+                       麻雀  MAHJONG
+
+              ▸ Continue     South 4, 1000 honba, 100000 points
+                New game
+                Settings
+                Quit
+
+              ↑/↓ Move   Enter Select   Q Quit`},
+		"unusable save": {unusable, `
+                       麻雀  MAHJONG
+
+                Continue     cannot be read
+              ▸ New game
+                Settings
+                Quit
+
+              ↑/↓ Move   Enter Select   Q Quit`},
+		"question": {replace, `
+                Replace the saved match?
+
+              ▸ No
+                Yes
+
+              ↑/↓ Move   Enter Select   Esc Back`},
 		"new game": {newGame, `
                 New game
 
@@ -327,18 +374,14 @@ func TestLeaveAMatchAndStartAnother(t *testing.T) {
 	if tick == nil {
 		t.Fatal("the first turn belongs to a bot, but Init of the match was not called")
 	}
-	m, leave := press(t, m, "q")
-	if leave == nil {
-		t.Fatal("q does not leave the match")
-	}
-	m = send(t, m, leave())
-	if got := line(t, m, "▸"); got != "▸ New game" {
+	m = leave(t, m)
+	if got := line(t, m, "▸"); !strings.HasPrefix(got, "▸ Continue") {
 		t.Fatalf("after the match, %q is selected", got)
 	}
 
 	// The tick of the first match is still on its way. It must not start a
 	// second chain of ticks in the next match, even with the same seed.
-	m, next := press(t, m, "enter down 7 up enter")
+	m, next := press(t, m, "down enter down 7 up enter down enter")
 	updated, cmd := m.Update(tick())
 	if cmd != nil {
 		t.Error("the tick of the left match makes the next one faster")
@@ -358,19 +401,36 @@ func TestMatchFollowsTheTerminalSize(t *testing.T) {
 	checkMatch(t, m, randomTestSeed, defaultRules)
 }
 
-// everyScreen maps a name to the keys that lead there.
-var everyScreen = map[string]string{
-	"main menu":    "",
-	"new game":     "enter",
-	"longest seed": "enter down - " + strings.Repeat("9 ", 20) + "down right",
-	"match":        "enter enter",
-	"settings":     "down enter",
+// everyScreen returns a menu on each of its screens.
+func everyScreen(t *testing.T) map[string]Model {
+	t.Helper()
+	screens := map[string]Model{"unusable save": menuWithSave(t, play.SavedMatch{})}
+	for name, keys := range map[string]string{
+		"main menu":    "",
+		"new game":     "enter",
+		"longest seed": "enter down - " + strings.Repeat("9 ", 20) + "down right",
+		"match":        "enter enter",
+		"ascii match":  "down enter right esc up enter enter",
+		"settings":     "down enter",
+	} {
+		screens[name], _ = press(t, newMenu(t), keys)
+	}
+	for name, keys := range map[string]string{
+		"longest saved match": "",
+		"question":            "down enter enter",
+		"continued":           "enter",
+		"ascii continued":     "down down enter right esc up up enter",
+	} {
+		saved := longestSave()
+		saved.Checksum = "1" // the play screen shows a message
+		screens[name], _ = press(t, menuWithSave(t, saved), keys)
+	}
+	return screens
 }
 
 func TestSmallestTerminal(t *testing.T) {
-	for name, keys := range everyScreen {
+	for name, m := range everyScreen(t) {
 		t.Run(name, func(t *testing.T) {
-			m, _ := press(t, newMenu(t), keys)
 			if w, h := lipgloss.Size(m.View().Content); w > 64 || h != 24 {
 				t.Errorf("the screen is %dx%d, want at most 64x24:\n%s", w, h, plain(m))
 			}
@@ -389,9 +449,8 @@ func TestSmallestTerminal(t *testing.T) {
 }
 
 func TestKeysDoNothingBehindTheSizeNotice(t *testing.T) {
-	for name, keys := range everyScreen {
+	for name, m := range everyScreen(t) {
 		t.Run(name, func(t *testing.T) {
-			m, _ := press(t, newMenu(t), keys)
 			before := plain(m)
 			m = send(t, m, tea.WindowSizeMsg{Width: 64, Height: 23})
 			for key := range strings.FieldsSeq("enter down 5 esc q") {
@@ -410,13 +469,15 @@ func TestKeysDoNothingBehindTheSizeNotice(t *testing.T) {
 }
 
 // TestScreensFitWithWideArrows runs the test above in a new process, because
-// lipgloss reads the setting only when the program starts.
+// lipgloss reads the setting only when the program starts. The boxes of the ASCII
+// tiles are too wide there.
 func TestScreensFitWithWideArrows(t *testing.T) {
 	cmd := exec.CommandContext(
 		t.Context(),
 		os.Args[0],
 		"-test.v",
 		"-test.run=^TestSmallestTerminal$",
+		"-test.skip=/ascii",
 	)
 	cmd.Env = append(os.Environ(), "RUNEWIDTH_EASTASIAN=1")
 	out, err := cmd.CombinedOutput()
@@ -429,8 +490,8 @@ func TestScreensFitWithWideArrows(t *testing.T) {
 }
 
 func TestEveryScreenIsOnTheAlternateScreen(t *testing.T) {
-	for name, keys := range everyScreen {
-		if m, _ := press(t, newMenu(t), keys); !m.View().AltScreen {
+	for name, m := range everyScreen(t) {
+		if !m.View().AltScreen {
 			t.Errorf("%s is not on the alternate screen", name)
 		}
 	}

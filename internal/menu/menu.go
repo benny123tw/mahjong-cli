@@ -6,7 +6,8 @@
 //   - mainmenu.go — the first screen
 //   - newgame.go  — the options of a new match
 //   - settings.go — the settings, and the screen that changes them
-//   - match.go    — the play screen, hosted by the menu
+//   - replace.go  — the question before a new match replaces the save
+//   - match.go    — the play screen, hosted by the menu, and its save
 //   - page.go     — drawing and moving, shared by the screens with rows
 //   - text.go     — all texts
 package menu
@@ -33,36 +34,56 @@ type Model struct {
 	files         store.Store
 	settings      Settings
 
+	// saved is the match that Continue goes on with. The zero value means that
+	// there is none. The menu reads the file only when it starts, so Continue also
+	// works after a write that failed.
+	saved play.SavedMatch
+
+	// unusable says that a file is there, but does not hold a match that this
+	// version can restore. It stays as it is until a new match replaces it.
+	unusable bool
+
 	// note is one line for the player, such as a write that failed. The next key
 	// press removes it.
 	note string
 
-	// seed is a pointer, so that the model that the caller keeps knows it too.
-	// Bubble Tea returns no model after a crash.
-	seed *int64
+	// seed and saveErr are pointers, so that the model that the caller keeps knows
+	// them too. Bubble Tea returns no model after a crash.
+	seed    *int64
+	saveErr *error // of the last write of the saved match
 }
 
 // New returns the main menu. It calls randomSeed for a match without a seed, and
-// keeps the settings in files.
+// keeps the settings and the saved match in files.
 func New(randomSeed func() int64, files store.Store) Model {
 	// After an error the Settings screen shows the defaults, and the next change
 	// replaces the damaged file.
 	settings, _ := LoadSettings(files)
-	return Model{
-		screen:     newMainMenu(),
+	saved, err := loadMatch(files)
+	m := Model{
 		randomSeed: randomSeed,
 		files:      files,
 		settings:   settings,
+		saved:      saved,
+		unusable:   err != nil,
 		seed:       new(int64),
+		saveErr:    new(error),
 	}
+	m.screen = openMainMenu(m)
+	return m
 }
 
 // Seed returns the seed of the last match, or 0 when no match was started.
 func (m Model) Seed() int64 { return *m.seed }
 
+// SaveError returns the error of the last write of the saved match, or nil when
+// the file is up to date.
+func (m Model) SaveError() error { return *m.saveErr }
+
 func (m Model) Init() tea.Cmd { return nil }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.saveMatch(m.saved) // tries again after a write that failed
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height

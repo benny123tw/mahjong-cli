@@ -61,7 +61,7 @@ func (s newGame) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 		s.cursor = moveCursor(s.rows(), s.cursor, key)
 		switch key {
 		case "esc":
-			return newMainMenu(), nil
+			return mainMenu{cursor: mainNewGame}, nil
 		case "enter":
 			switch s.cursor {
 			case newGameStart:
@@ -122,14 +122,13 @@ func (s newGame) seedNumber() (int64, error) {
 
 func (s newGame) start(m *Model) (screen, tea.Cmd) {
 	seed, err := s.seedNumber()
-	if err != nil {
+	switch {
+	case err != nil:
 		return s, nil // the seed row says so
+	case m.unusable || m.saved != play.SavedMatch{}:
+		return replaceSave{options: s, seed: seed}, nil
 	}
-	if seed == 0 {
-		seed = m.randomSeed()
-	}
-	match := game.NewMatchWithOptions(seed, s.rules)
-	return m.showMatch(play.NewWithMatch(m.settings.Renderer(), match), seed)
+	return m.startMatch(seed, s.rules)
 }
 
 func (s newGame) view(m Model) string {
