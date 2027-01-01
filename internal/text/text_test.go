@@ -46,9 +46,6 @@ func TestEveryLanguageHasEveryText(t *testing.T) {
 					t.Errorf("%s has the verbs %q, want %q: %s", name, got, want[name], text)
 				}
 			})
-			if len(language.ShortStatus) == 0 {
-				t.Error("ShortStatus has no form")
-			}
 			if ByCode(language.Code) != language {
 				t.Errorf("ByCode does not find %q", language.Code)
 			}

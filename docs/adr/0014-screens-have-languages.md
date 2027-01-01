@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 2027-01-01. Changed on 2027-01-01: the play screen has a guide to the yaku.
+Accepted on 2027-01-01. Changed on 2027-01-01: the play screen has a guide to the yaku. Changed on 2027-01-01: the texts of the table are short enough for every terminal.
 
 ## Context
 
@@ -32,5 +32,5 @@ We rejected these alternatives:
 
 - A new text needs a value in every language before the tests pass.
 - A new language is a new file in `internal/text` and one entry in `text.Languages`. The layout tests then run for it too.
-- The layout measures columns, not letters. A text that is too long for 64 columns needs a shorter form. The status line has a list of them.
+- The layout measures columns, not letters. A test draws every screen at 64x24, so a text that is too long for it does not pass.
 - Someone who reads the language has to check its words, because no test can.

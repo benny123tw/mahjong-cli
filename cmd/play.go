@@ -203,7 +203,7 @@ func randomSeed() int64 {
 
 func init() {
 	playCmd.Flags().
-		BoolVar(&flagPlayASCII, "ascii", false, "Draw tiles as boxes with codes (5p), or as Chinese characters with --ascii=false. Default is the style in the settings.")
+		BoolVar(&flagPlayASCII, "ascii", false, "Write codes (5p) on the tiles, or Chinese characters with --ascii=false. Default is the style in the settings.")
 	playCmd.Flags().
 		Int64Var(&flagPlaySeed, "seed", 0, "Deterministic shuffle seed (0 = OS random; printed at startup)")
 	playCmd.Flags().

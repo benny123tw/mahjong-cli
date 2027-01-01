@@ -1,14 +1,17 @@
 package cmd
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/play"
@@ -302,9 +305,11 @@ func TestRandomSeedReturnsNonZeroInTypicalRuns(t *testing.T) {
 }
 
 func TestDemoEndShowsEveryYakuOnASmallTerminal(t *testing.T) {
-	for kind, want := range map[string][]string{
-		"tsumo":   {"Riichi 1", "Ippatsu 1", "Menzen tsumo 1", "Pinfu 1", "Tanyao 1"},
-		"chankan": {"Riichi 1", "Ippatsu 1", "Pinfu 1", "Tanyao 1", "Sanshoku doujun 2", "Chankan 1"},
+	for kind, want := range map[string]map[string]int{
+		"tsumo": {"Riichi": 1, "Ippatsu": 1, "Menzen tsumo": 1, "Pinfu": 1, "Tanyao": 1},
+		"chankan": {
+			"Riichi": 1, "Ippatsu": 1, "Pinfu": 1, "Tanyao": 1, "Sanshoku doujun": 2, "Chankan": 1,
+		},
 	} {
 		t.Run(kind, func(t *testing.T) {
 			m := game.NewMatch(1)
@@ -313,14 +318,15 @@ func TestDemoEndShowsEveryYakuOnASmallTerminal(t *testing.T) {
 			}
 			model, _ := play.NewWithMatch(play.HanziRenderer{}, m).
 				Update(tea.WindowSizeMsg{Width: 64, Height: 24})
-			screen := model.View().Content
-			for _, yaku := range want {
-				if !strings.Contains(screen, yaku) {
-					t.Errorf("no %q on the panel:\n%s", yaku, screen)
+			screen := ansi.Strip(model.View().Content)
+			for yaku, han := range want {
+				line := regexp.MustCompile(fmt.Sprintf(` %s [ ·.]* %d han `, yaku, han))
+				if !line.MatchString(screen) {
+					t.Errorf("no %s with %d han on the panel:\n%s", yaku, han, screen)
 				}
 			}
-			if w, h := lipgloss.Size(screen); w > 64 || h > 24 {
-				t.Errorf("the panel is %dx%d, want at most 64x24", w, h)
+			if w, h := lipgloss.Size(screen); w != 64 || h != 24 {
+				t.Errorf("the panel is %dx%d, want 64x24", w, h)
 			}
 		})
 	}

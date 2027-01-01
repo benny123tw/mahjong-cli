@@ -13,6 +13,7 @@ package menu
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/benny123tw/mahjong-cli/internal/play"
 	"github.com/benny123tw/mahjong-cli/internal/store"
@@ -30,6 +31,7 @@ type screen interface {
 type Model struct {
 	screen        screen
 	width, height int
+	colors        colorprofile.Profile // what the terminal can show
 	randomSeed    func() int64
 	files         store.Store
 	settings      Settings
@@ -90,6 +92,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+	case tea.ColorProfileMsg:
+		m.colors = msg.Profile
 	case tea.KeyPressMsg:
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit

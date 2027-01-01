@@ -13,7 +13,7 @@ golangci-lint run ./...
 
 - CI runs the newest golangci-lint, which can be stricter than an older local version.
 - Golden files are in `testdata/`. After an intended change, run `go test ./cmd ./internal/game -update` and read the diff.
-- To look at the screen, run `go run ./cmd/mahjong play --seed 42`. Add `--demo-end ron` for the end-of-hand panel. The smallest supported terminal is 64x24. Check both tile styles, because `--ascii` draws the tiles in its own way. Check both languages too, with `--lang zh-TW`, because a Chinese character is two columns wide.
+- To look at the screen, run `go run ./cmd/mahjong play --seed 42`. Add `--demo-end ron` for the end-of-hand panel. The smallest supported terminal is 64x24. Check both tile styles, because `--ascii` draws the tiles in its own way. Check both languages too, with `--lang zh-TW`, because a Chinese character is two columns wide. `NO_COLOR=1` shows the screen without colors.
 
 ## Design decisions
 
@@ -25,6 +25,8 @@ Four of them are easy to break by accident:
 - A seat is a place at the table, not a wind ([0006](docs/adr/0006-match-outlives-the-hand.md)). Use `Game.SeatWindFor` for the wind.
 - Only `internal/game/legality.go` answers whether a seat may win, call, or declare a kan. It uses the tile checks in `call.go` ([0007](docs/adr/0007-the-engine-owns-legality.md)).
 - Every text on a screen is a field of `text.Texts`, in every language ([0014](docs/adr/0014-screens-have-languages.md)). Measure it with `lipgloss.Width`, not with `len`.
+
+To draw on a screen, use the canvas and the palette of `internal/paint` ([0015](docs/adr/0015-screens-are-painted-on-a-canvas.md)). Gold and red have a meaning, and nothing may depend on a color alone.
 
 ## Commits
 

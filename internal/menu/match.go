@@ -33,11 +33,12 @@ func (m *Model) continueMatch() (screen, tea.Cmd) {
 	return m.showMatch(table, m.saved.Seed)
 }
 
-// showMatch opens the play screen. Bubble Tea sends the size only when it
-// changes, so the table gets the last one here.
+// showMatch opens the play screen. Bubble Tea sends the size and the colors of the terminal
+// only when they change, so the table gets the last ones here.
 func (m *Model) showMatch(p play.Model, seed int64) (screen, tea.Cmd) {
 	*m.seed = seed
-	s, _ := matchScreen{p}.update(m, tea.WindowSizeMsg{Width: m.width, Height: m.height})
+	s, _ := matchScreen{p}.update(m, tea.ColorProfileMsg{Profile: m.colors})
+	s, _ = s.update(m, tea.WindowSizeMsg{Width: m.width, Height: m.height})
 	return s, p.Init()
 }
 

@@ -64,65 +64,73 @@ type Texts struct {
 	SettingsKeys string
 	NotSaved     string
 
-	// The names of the players.
+	// The names of the players. A name says the place at the table first, because that
+	// does not change in a match.
 
 	Winds     [4]string // from East to North
 	WindMarks [4]string // for places with little room, such as the source of a meld
 	AnkanMark string    // takes the place of the wind on a concealed kan
-	You       string    // follows the wind of the human
+	You       string
 	Kamicha   string
 	Toimen    string
 	Shimocha  string
+	Player    string // place, wind
 
 	// CardNames says that a sentence calls a tile as its card shows it, such as 5筒.
 	// Without cards it is the code, such as 5p.
 	CardNames bool
 
-	// The table.
+	// The top of the screen, and the panel beside the table.
 
-	Status       string   // hand, honba, riichi sticks, wall, dora, wind, points
-	ShortStatus  []string // the same with the mark of the wind, and shorter each time
-	Centre       Centre
-	NarrowCentre Centre
-	Riichi       string // the badge of a seat
-	Furiten      string // the badge of the human
-	YourDiscards string
-	Earlier      string // the number of discards that are not shown
-	More         string // the number of melds that are not shown
+	Honba  string // honba
+	Sticks string // riichi sticks
+	Wall   string // tiles in the wall
+	Dora   string
+	Scores string
+	Log    string
+	Riichi string
 
-	// The waits of the human.
+	// The moves of a hand.
 
-	Waits      string
-	NotTenpai  string // shanten
-	Afterwards string // the tile to discard
+	MoveDiscard    string // tile
+	MoveRiichi     string // tile
+	MoveChi        string // tile, mark of the wind of its source
+	MovePon        string // the same
+	MoveMinkan     string // the same
+	MoveAnkan      string // tile
+	MoveShouminkan string // tile
 
-	// The keys on the human's own turn. The short ones are for a narrow terminal.
+	// The rail below the table. The offer comes before a tile.
 
-	KeyMove         string
-	KeyJump         string
-	KeyDiscard      string
-	KeyRiichi       string
-	KeyTsumo        string
-	KeyKan          string
-	KeyPeek         string
-	KeyYaku         string
-	KeyQuit         string
-	KeyDiscardShort string
-	KeyRiichiShort  string
-	KeyTsumoShort   string
+	Offer     string // player
+	OfferKan  string // the same, for the tile of a kan
+	ChooseChi string
+	Furiten   string
+	Waits     string // before the tiles
+	NotTenpai string // shanten
+	After     string // the tile to discard
 
-	// The keys while the tile of another seat is open for claims.
+	// The labels of the keys.
 
-	CallPon        string
-	CallChi        string
-	CallKan        string
-	CallRon        string
-	CallRonFuriten string
-	CallPass       string
-	CallPeek       string
-	CallYaku       string
-	ChooseChi      string
-	ChooseChiBack  string
+	KeyMove      string
+	KeyDiscard   string
+	KeyRiichi    string
+	KeyTsumo     string
+	KeyRon       string
+	KeyPon       string
+	KeyChi       string
+	KeyKan       string
+	KeyPass      string
+	KeyBack      string
+	KeyPeek      string
+	KeyYaku      string
+	KeyQuit      string
+	KeyNextHand  string
+	KeyStandings string
+	KeyHands     string
+	KeySelect    string
+	KeyHan       string
+	KeyClose     string
 
 	// The answers to a key press.
 
@@ -151,47 +159,43 @@ type Texts struct {
 	// The guide to the yaku. A tab has the yaku of one value: 1 han, 2 han, 3 han or
 	// more, and yakuman.
 
-	GuideTitle      string
 	GuideTabs       [4]string
-	GuideHan        string // han
-	GuideOpenHan    string // han, and han of an open hand
-	GuideYakuman    string
-	GuideClosedOnly string // follows the value
-	GuideKeys       string
+	GuideOpen       string // han of an open hand
+	GuideClosedOnly string
 
 	// The panel at the end of a hand.
 
-	Ron       string // winner, tile, loser
-	Chankan   string // the same
-	Tsumo     string // winner, tile
-	Ryuukyoku string
-	Win       string // marks the winner
-	Tenpai    string
-	Noten     string
-	Yaku      string // the first yaku
-	NoYaku    string
-	Dora      string // han
-	UraDora   string // tiles
-	Totals    string // han, fu, base points
-	Yakuman   string // base points
-	// KeyContinue goes on to the next hand, or to the standings after the last one.
-	KeyContinue string
+	Ron        string
+	Chankan    string
+	Tsumo      string
+	Ryuukyoku  string
+	WinOn      string // tile
+	WinFrom    string // tile, loser
+	WallIsOver string
+	UraDora    string
+	NoYaku     string
+	Han        string    // han
+	HanFu      string    // han, fu
+	Limits     [5]string // from mangan to yakuman
+	Points     string    // follows a number
+	Ranks      [4]string
+	Tenpai     string
+	Noten      string
 
 	// The standings at the end of a match.
 
+	Final          string
 	HanchanOver    string
 	EastOnlyOver   string
 	ReasonHanchan  string
 	ReasonEastOnly string
 	ReasonTobi     string // the player below 0
-	QuitStandings  string
 
 	// YakuNames has the yaku by the name that the engine gives them. English does
 	// not need it, because it uses the same names.
 	YakuNames map[string]string
 
-	// YakuRules says what each yaku needs, by the same names. The guide has room for
-	// two lines. Chinese needs its own line break, because it has no spaces to break at.
+	// YakuRules says what each yaku needs, by the same names.
 	YakuRules map[string]string
 }
 
@@ -210,13 +214,4 @@ func (t *Texts) YakuName(name string) string {
 		return translated
 	}
 	return name
-}
-
-// Centre is the text in the middle of the table, one field for each row.
-type Centre struct {
-	Round string // hand
-	Honba string
-	Wall  string
-	Dora  string
-	You   string // wind, points; a second row is possible
 }

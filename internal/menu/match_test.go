@@ -20,7 +20,7 @@ import (
 
 const (
 	start273 = "enter down 2 7 3 up enter"
-	goneBack = "[cannot restore the position — the hand starts again]"
+	goneBack = "cannot restore the position — the hand starts again"
 )
 
 // newSave returns the save of a new match with seed 4, after the changes.
@@ -234,7 +234,7 @@ func TestTheNextHandIsSavedAtItsStart(t *testing.T) {
 	dir := t.TempDir()
 	m := openWinningHand(t, newMenuWith(t, store.New(dir)), 0)
 	m, _ = press(t, m, "t")
-	line(t, m, "Enter Continue   Y Yaku   Q Quit")
+	line(t, m, text.English.KeyNextHand)
 	checkSaved(t, m, filepath.Join(dir, "match.json"))
 	points := m.saved.Points()
 

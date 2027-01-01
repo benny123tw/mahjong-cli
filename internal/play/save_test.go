@@ -338,17 +338,15 @@ func TestTheScreenSaysThatTheHandStartsAgain(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := m.RenderCallFooter() != ""; got != (name == "call") {
+				if got := m.isHumanClaim(); got != (name == "call") {
 					t.Fatalf("a tile is open for claims: %v", got)
 				}
 				m = resize(m, size.width, size.height)
 				if m.Init() != nil {
 					t.Error("the bots move and clear the message")
 				}
-				message := "[" + size.language.CannotRestore + "]"
-				screen := wantFit(t, m.View().Content, size)
-				wantShown(t, screen, message, 1)
-				wantShown(t, screen, size.language.YourDiscards, 1)
+				wantFit(t, m, size)
+				wantShown(t, rail(m), size.language.CannotRestore, 1)
 				if m = pressKey(t, m, "left"); m.ackText != "" {
 					t.Error("the message stays after the next key")
 				}
