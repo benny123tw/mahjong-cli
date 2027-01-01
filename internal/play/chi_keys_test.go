@@ -111,11 +111,10 @@ func TestChiMenuFitsTheTerminal(t *testing.T) {
 	for _, size := range screenSizes {
 		t.Run(size.String(), func(t *testing.T) {
 			m, _ := chiWindow(t, "34667m147p147s12z", "5m")
-			m.renderer = size.renderer
-			m = pressKey(t, resize(m, size.width, size.height), "c")
+			m = pressKey(t, size.show(m), "c")
 			screen := wantFit(t, m.renderLayout(), size)
 			wantShown(t, screen, "[3] ", 1)
-			wantShown(t, screen, "[Space] Back", 1)
+			wantShown(t, screen, size.language.ChooseChiBack, 1)
 		})
 	}
 }

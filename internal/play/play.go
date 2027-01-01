@@ -76,6 +76,7 @@ type Model struct {
 	width    int
 	height   int
 	renderer Renderer
+	language *text.Texts // nil is English
 
 	// peekVisible adds the wait line to the footer. The ? key toggles it, and
 	// the end of the human's turn hides it.
@@ -139,8 +140,19 @@ func NewWithMatch(renderer Renderer, m *game.Match) Model {
 	}.updateSave().settle() // the save starts with the deal, before the human draws
 }
 
+// WithLanguage returns the model with its texts in the language.
+func (m Model) WithLanguage(language *text.Texts) Model {
+	m.language = language
+	return m
+}
+
 // texts returns all texts of the screen.
-func (m Model) texts() *text.Texts { return &text.English }
+func (m Model) texts() *text.Texts {
+	if m.language == nil {
+		return &text.English
+	}
+	return m.language
+}
 
 // Hand returns the active hand tiles for the human player. When backed by a
 // game pointer, this reads through Game.Hand(HumanSeat); otherwise it falls
@@ -575,11 +587,29 @@ func (m Model) handleDiscard(riichi bool) Model {
 		m.ackText = m.texts().DiscardOnlyDrawn
 		return m
 	case err != nil:
-		m.ackText = err.Error()
+		m.ackText = m.explainRiichi(err)
 		return m
 	}
 	m.peekVisible = false
 	return m
+}
+
+// explainRiichi returns the reason why the engine refused a riichi.
+func (m Model) explainRiichi(err error) string {
+	t := m.texts()
+	switch {
+	case errors.Is(err, game.ErrRiichiTwice):
+		return t.RiichiTwice
+	case errors.Is(err, game.ErrRiichiOpenHand):
+		return t.RiichiOpenHand
+	case errors.Is(err, game.ErrRiichiShortWall):
+		return t.RiichiShortWall
+	case errors.Is(err, game.ErrRiichiNotTenpai):
+		return t.RiichiNotTenpai
+	case errors.Is(err, game.ErrRiichiNoPoints):
+		return t.RiichiNoPoints
+	}
+	return err.Error()
 }
 
 func (m Model) handlePass() Model {
@@ -855,16 +885,14 @@ func (m Model) renderStatus() string {
 		humanScore = m.match.Scores()[HumanSeat]
 	}
 	dora := m.doraIndicators()
-	return statusStyle.Render(m.widestFit(
-		fmt.Sprintf(
-			t.Status,
-			hand, honba, sticks, wallRemaining, dora, m.windName(HumanSeat), humanScore,
-		),
-		fmt.Sprintf(
-			t.ShortStatus,
-			hand, honba, sticks, wallRemaining, dora, m.windMark(HumanSeat), humanScore,
-		),
-	))
+	show := func(format, wind string) string {
+		return fmt.Sprintf(format, hand, honba, sticks, wallRemaining, dora, wind, humanScore)
+	}
+	forms := []string{show(t.Status, m.windName(HumanSeat))}
+	for _, short := range t.ShortStatus {
+		forms = append(forms, show(short, m.windMark(HumanSeat)))
+	}
+	return statusStyle.Render(m.widestFit(forms...))
 }
 
 // widestFit returns the first form that the terminal is wide enough for, or the
@@ -891,15 +919,24 @@ func (m Model) screenWidth() int {
 // doraIndicators lists every revealed indicator, since each kan adds one.
 func (m Model) doraIndicators() string {
 	if m.game == nil {
-		return "5p"
+		return m.tileName(tile.New(tile.P5))
 	}
-	return tileNames(m.game.DoraIndicators())
+	return m.tileNames(m.game.DoraIndicators())
 }
 
-func tileNames(tiles []tile.Tile) string {
+// tileName is the name of a tile in a sentence. A Chinese name needs the cards
+// next to it, because the other tile style shows only codes.
+func (m Model) tileName(t tile.Tile) string {
+	if _, cards := m.renderer.(HanziRenderer); cards && m.texts().CardNames {
+		return hanziName(t)
+	}
+	return t.String()
+}
+
+func (m Model) tileNames(tiles []tile.Tile) string {
 	names := make([]string, len(tiles))
 	for i, t := range tiles {
-		names[i] = t.String()
+		names[i] = m.tileName(t)
 	}
 	return strings.Join(names, " ")
 }
@@ -1176,7 +1213,7 @@ func (m Model) renderOpponentMelds(seat game.Seat, zoneWidth int) string {
 // of the wind of the From seat.
 func (m Model) openMeldMarker(meld game.Meld) string {
 	if meld.Kind == game.MeldKan && meld.KanKind == game.KanAnkan {
-		return "[A]"
+		return "[" + m.texts().AnkanMark + "]"
 	}
 	return "[" + m.windMark(meld.From) + "]"
 }
@@ -1298,7 +1335,7 @@ func (m Model) renderPeekLine() string {
 	h := m.game.SeatHand(HumanSeat)
 	after := ""
 	if len(h.Concealed) == 14 {
-		after = fmt.Sprintf(t.Afterwards, h.Concealed[m.cursor])
+		after = fmt.Sprintf(t.Afterwards, m.tileName(h.Concealed[m.cursor]))
 		h.Concealed = slices.Delete(h.Concealed, m.cursor, m.cursor+1)
 	}
 	machi := hand.Machi(h)
@@ -1309,5 +1346,5 @@ func (m Model) renderPeekLine() string {
 	for i, id := range machi {
 		waits[i] = tile.New(id)
 	}
-	return fmt.Sprintf(t.Waits, tileNames(waits)) + after
+	return fmt.Sprintf(t.Waits, m.tileNames(waits)) + after
 }

@@ -3,6 +3,9 @@ package text
 // English has the texts in English. Words of the game stay in Japanese when
 // English players use them.
 var English = Texts{
+	Code: "en",
+	Name: "English",
+
 	Hands: [8]string{
 		"East 1", "East 2", "East 3", "East 4",
 		"South 1", "South 2", "South 3", "South 4",
@@ -45,13 +48,16 @@ var English = Texts{
 
 	Winds:     [4]string{"East", "South", "West", "North"},
 	WindMarks: [4]string{"E", "S", "W", "N"},
+	AnkanMark: "A",
 	You:       "(you)",
 	Kamicha:   "Kamicha",
 	Toimen:    "Toimen",
 	Shimocha:  "Shimocha",
 
-	Status:      "%s  ·  Honba %d  ·  Riichi %d  ·  Wall %d  ·  Dora: %s  ·  Seat: %s  ·  Score %d",
-	ShortStatus: "%s · H%d · R%d · W%d · D %s · %s · %d",
+	Status: "%s  ·  Honba %d  ·  Riichi %d  ·  Wall %d  ·  Dora: %s  ·  Seat: %s  ·  Score %d",
+	ShortStatus: []string{
+		"%s · H%d · R%d · W%d · D %s · %s · %d",
+	},
 	Centre: Centre{
 		Round: "Round: %s",
 		Honba: "Honba:  %d",
@@ -113,6 +119,11 @@ var English = Texts{
 	NoKanInRiichi:      "kan: not allowed during riichi",
 	AnkanDeclared:      "ankan declared",
 	ShouminkanDeclared: "shouminkan declared",
+	RiichiTwice:        "illegal riichi: already declared",
+	RiichiOpenHand:     "illegal riichi: hand is open",
+	RiichiShortWall:    "illegal riichi: wall has <4 tiles",
+	RiichiNotTenpai:    "illegal riichi: hand not tenpai",
+	RiichiNoPoints:     "illegal riichi: insufficient funds",
 	CannotRestore:      "cannot restore the position — the hand starts again",
 
 	Ron:       "RON — %s wins on %s from %s",

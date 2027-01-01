@@ -311,12 +311,10 @@ func TestPlayScreenFitsTheTerminal(t *testing.T) {
 	for _, size := range screenSizes {
 		t.Run(size.String(), func(t *testing.T) {
 			m, g := newTable(t)
-			m.renderer = size.renderer
 			g.SetTestHand(game.SeatSouth, tiles(t, "1111m47m147p147s12z"))
 			g.SetTestPond(game.SeatSouth, tiles(t, "9m"))
 			g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
-			updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
-			m = pressKey(t, updated.(Model), "k")
+			m = pressKey(t, size.show(m), "k")
 			m = pressKey(t, m, "?") // adds a line
 			m = pressKey(t, m, "t") // adds a message
 			screen := m.View().Content
@@ -328,7 +326,9 @@ func TestPlayScreenFitsTheTerminal(t *testing.T) {
 			if h := lipgloss.Height(screen); h > size.height {
 				t.Errorf("screen is %d rows high", h)
 			}
-			for _, want := range []string{"25000", "Quit", "Wait:", m.ackText} {
+			for _, want := range []string{
+				"25000", size.language.KeyQuit, waits(size.language), m.ackText,
+			} {
 				if !strings.Contains(screen, want) {
 					t.Errorf("screen does not show %q", want)
 				}
@@ -556,20 +556,18 @@ func TestWinPanelShowsUradoraOnlyAfterRiichi(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-					m := NewWithMatch(size.renderer, gm)
-					updated, _ := m.Update(
-						tea.WindowSizeMsg{Width: size.width, Height: size.height},
-					)
-					screen := pressKey(t, updated.(Model), "r").View().Content
+					m := size.show(NewWithMatch(size.renderer, gm))
+					screen := pressKey(t, m, "r").View().Content
 
-					if !strings.Contains(screen, "RON") {
+					if !strings.Contains(screen, size.language.AnyKey) {
 						t.Fatalf("no win panel:\n%s", screen)
 					}
 					if h := lipgloss.Height(screen); h > size.height {
 						t.Errorf("panel is %d rows high", h)
 					}
 					if !riichi {
-						if strings.Contains(screen, "Ura-dora") {
+						label, _, _ := strings.Cut(size.language.UraDora, "%")
+						if strings.Contains(screen, label) {
 							t.Errorf("ura-dora shown without riichi:\n%s", screen)
 						}
 						return
@@ -578,7 +576,7 @@ func TestWinPanelShowsUradoraOnlyAfterRiichi(t *testing.T) {
 					if len(ura) != 2 {
 						t.Fatalf("%d ura-dora indicators after a kan, want 2", len(ura))
 					}
-					want := "Ura-dora: " + ura[0].String() + " " + ura[1].String()
+					want := fmt.Sprintf(size.language.UraDora, m.tileNames(ura))
 					if !strings.Contains(screen, want) {
 						t.Errorf("panel does not show %q:\n%s", want, screen)
 					}
@@ -614,24 +612,22 @@ func TestRiichiMarkerOnTheSeatLabel(t *testing.T) {
 		game.SeatNorth: Model.renderToimenRow,
 	}
 	for _, size := range screenSizes {
-		marker := "[RIICHI]"
+		marker := "[" + strings.ToUpper(size.language.Riichi) + "]"
 		if _, ok := size.renderer.(ASCIIRenderer); ok {
-			marker = "(riichi)"
+			marker = "(" + size.language.Riichi + ")"
 		}
 		// The long pond makes the side columns the tallest part of their row.
 		for _, pond := range []string{"1234m", "123456789m1234p"} {
 			show := func(t *testing.T, riichi ...game.Seat) (Model, string) {
 				t.Helper()
 				m, g := newTable(t)
-				m.renderer = size.renderer
 				for s := range game.Seat(4) {
 					g.SetTestPond(s, tiles(t, pond))
 				}
 				for _, s := range riichi {
 					g.SetTestRiichiDeclared(s, true)
 				}
-				updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
-				m = updated.(Model)
+				m = size.show(m)
 				return m, m.View().Content
 			}
 			name := fmt.Sprintf("%s/%s", size, pond)

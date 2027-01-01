@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
@@ -14,6 +15,7 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/play"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 	"github.com/benny123tw/mahjong-cli/internal/store"
+	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
 var (
@@ -22,6 +24,7 @@ var (
 	flagPlayNoAkadora bool
 	flagPlayEastOnly  bool
 	flagPlayDemoEnd   string
+	flagPlayLang      string
 )
 
 var playCmd = &cobra.Command{
@@ -34,6 +37,10 @@ OS-derived seed at startup so the run can be replayed.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		renderer := tileRenderer(cmd)
+		language, err := screenLanguage()
+		if err != nil {
+			return err
+		}
 
 		seed := flagPlaySeed
 		if seed == 0 {
@@ -47,8 +54,8 @@ OS-derived seed at startup so the run can be replayed.`,
 				return err
 			}
 		}
-		m := play.NewWithMatch(renderer, match)
-		_, err := tea.NewProgram(m).Run()
+		m := play.NewWithMatch(renderer, match).WithLanguage(language)
+		_, err = tea.NewProgram(m).Run()
 		return err
 	},
 }
@@ -68,6 +75,24 @@ func tileRenderer(cmd *cobra.Command) play.Renderer {
 		fmt.Fprintln(cmd.ErrOrStderr(), "Using the default settings:", err)
 	}
 	return settings.Renderer()
+}
+
+// screenLanguage returns the language of --lang.
+func screenLanguage() (*text.Texts, error) {
+	if language := text.ByCode(flagPlayLang); language != nil {
+		return language, nil
+	}
+	return nil, fmt.Errorf(
+		"--lang: unknown language %q (want one of: %s)", flagPlayLang, languageCodes(),
+	)
+}
+
+func languageCodes() string {
+	var codes []string
+	for _, language := range text.Languages {
+		codes = append(codes, language.Code)
+	}
+	return strings.Join(codes, ", ")
 }
 
 // matchOptions reads the rules of the match from the flags.
@@ -174,5 +199,7 @@ func init() {
 		BoolVar(&flagPlayEastOnly, "east-only", false, "Play a short match that ends after East 4 instead of a full hanchan.")
 	playCmd.Flags().
 		StringVar(&flagPlayDemoEnd, "demo-end", "", "Boot directly into the end-of-hand reveal panel for demo/inspection. One of: ron, tsumo, chankan, ryuukyoku.")
+	playCmd.Flags().
+		StringVar(&flagPlayLang, "lang", text.English.Code, "Language of the screens. One of: "+languageCodes()+".")
 	rootCmd.AddCommand(playCmd)
 }

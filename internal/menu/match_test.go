@@ -506,7 +506,7 @@ func TestContinueAtTheStartOfTheHand(t *testing.T) {
 func TestContinueUsesTheTilesOfTheSettings(t *testing.T) {
 	saved := newSave(unchanged)
 	m, _ := press(t, menuWithSave(t, saved), "down down enter right esc up up enter")
-	table, _, err := play.Restore(play.ASCIIRenderer{}, saved)
+	table, _, err := play.Restore(play.ASCIIRenderer{}, &text.English, saved)
 	if err != nil {
 		t.Fatal(err)
 	}

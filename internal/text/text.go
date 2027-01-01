@@ -5,9 +5,17 @@
 // look up what to show for them.
 package text
 
+import "slices"
+
+// Languages has every language, in the order in which the screens offer them.
+var Languages = []*Texts{&English, &TraditionalChinese}
+
 // Texts is every text of the screens in one language. A text with verbs is a
-// format for fmt.Sprintf.
+// format for fmt.Sprintf. The verbs are the same in all languages.
 type Texts struct {
+	Code string // names the language in the settings and on the command line
+	Name string // in the language itself, for a player who cannot read the others
+
 	// Both the menu and the play screen.
 
 	Hands    [8]string // from East 1 to South 4
@@ -59,15 +67,20 @@ type Texts struct {
 
 	Winds     [4]string // from East to North
 	WindMarks [4]string // for places with little room, such as the source of a meld
+	AnkanMark string    // takes the place of the wind on a concealed kan
 	You       string    // follows the wind of the human
 	Kamicha   string
 	Toimen    string
 	Shimocha  string
 
+	// CardNames says that a sentence calls a tile as its card shows it, such as 5筒.
+	// Without cards it is the code, such as 5p.
+	CardNames bool
+
 	// The table.
 
-	Status       string // hand, honba, riichi sticks, wall, dora, wind, points
-	ShortStatus  string // the same, but with the mark of the wind
+	Status       string   // hand, honba, riichi sticks, wall, dora, wind, points
+	ShortStatus  []string // the same with the mark of the wind, and shorter each time
 	Centre       Centre
 	NarrowCentre Centre
 	Riichi       string // the badge of a seat
@@ -125,6 +138,11 @@ type Texts struct {
 	NoKanInRiichi      string
 	AnkanDeclared      string
 	ShouminkanDeclared string
+	RiichiTwice        string
+	RiichiOpenHand     string
+	RiichiShortWall    string
+	RiichiNotTenpai    string
+	RiichiNoPoints     string
 	CannotRestore      string
 
 	// The panel at the end of a hand.
@@ -152,6 +170,27 @@ type Texts struct {
 	ReasonEastOnly string
 	ReasonTobi     string // the player below 0
 	QuitStandings  string
+
+	// YakuNames has the yaku by the name that the engine gives them. English does
+	// not need it, because it uses the same names.
+	YakuNames map[string]string
+}
+
+// ByCode returns the language with the code, or nil when there is none.
+func ByCode(code string) *Texts {
+	i := slices.IndexFunc(Languages, func(t *Texts) bool { return t.Code == code })
+	if i < 0 {
+		return nil
+	}
+	return Languages[i]
+}
+
+// YakuName returns the name of a yaku of the engine.
+func (t *Texts) YakuName(name string) string {
+	if translated, ok := t.YakuNames[name]; ok {
+		return translated
+	}
+	return name
 }
 
 // Centre is the text in the middle of the table, one field for each row.

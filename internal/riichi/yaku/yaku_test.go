@@ -1,6 +1,11 @@
 package yaku
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/benny123tw/mahjong-cli/internal/riichi/hand"
@@ -1031,5 +1036,47 @@ func TestRyanpeikouNeedsTwoPairsOfSequences(t *testing.T) {
 				t.Errorf("Ryanpeikou = %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// TestNamesHasEveryYaku takes the names from the source, because no set of hands
+// is sure to show a new one.
+func TestNamesHasEveryYaku(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "yaku.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	computed := 0
+	ast.Inspect(file, func(n ast.Node) bool {
+		field, ok := n.(*ast.KeyValueExpr)
+		if !ok {
+			return true
+		}
+		if key, ok := field.Key.(*ast.Ident); !ok || key.Name != "Name" {
+			return true
+		}
+		literal, ok := field.Value.(*ast.BasicLit)
+		if !ok {
+			computed++
+			return true
+		}
+		name, err := strconv.Unquote(literal.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, name)
+		return true
+	})
+	if computed != 1 {
+		t.Fatalf("%d names are not plain strings, want only the one of the dragons", computed)
+	}
+	for _, id := range []uint8{tile.Haku, tile.Hatsu, tile.Chun} {
+		want = append(want, "Yakuhai ("+dragonName(id)+")")
+	}
+	got := slices.Sorted(slices.Values(Names))
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("Names has\n%q\nwant\n%q", got, want)
 	}
 }

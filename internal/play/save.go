@@ -9,6 +9,7 @@ import (
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
+	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
 // saveVersion is the format of a SavedMatch. Raise it when an old save would be
@@ -69,7 +70,11 @@ func (m Model) Saved() (SavedMatch, bool) {
 // exact is false when the replay did not come through the saved position. The
 // match is then back at the start of the hand, and the footer says so. After an
 // error the save cannot be used at all.
-func Restore(renderer Renderer, s SavedMatch) (m Model, exact bool, err error) {
+func Restore(
+	renderer Renderer,
+	language *text.Texts,
+	s SavedMatch,
+) (m Model, exact bool, err error) {
 	match, err := s.startHand()
 	if err != nil {
 		return Model{}, false, err
@@ -78,9 +83,9 @@ func Restore(renderer Renderer, s SavedMatch) (m Model, exact bool, err error) {
 	if !exact {
 		match, _ = s.startHand()
 		m = NewWithMatch(renderer, match).skipBots()
-		m.ackText = m.texts().CannotRestore
+		m.ackText = language.CannotRestore
 	}
-	return m.focusDrawnTile(), exact, nil
+	return m.WithLanguage(language).focusDrawnTile(), exact, nil
 }
 
 // replay plays the decisions of s from the start of the hand. It reports whether

@@ -295,6 +295,15 @@ var ErrYakulessWin = errors.New("game: winning shape has no yaku")
 // InputDiscard{Riichi: true}. The error text names the failed condition.
 var ErrIllegalRiichi = errors.New("illegal riichi")
 
+// The reasons why a riichi is illegal. Each one wraps ErrIllegalRiichi.
+var (
+	ErrRiichiTwice     = fmt.Errorf("%w: already declared", ErrIllegalRiichi)
+	ErrRiichiOpenHand  = fmt.Errorf("%w: hand is open", ErrIllegalRiichi)
+	ErrRiichiShortWall = fmt.Errorf("%w: wall has <4 tiles", ErrIllegalRiichi)
+	ErrRiichiNotTenpai = fmt.Errorf("%w: hand not tenpai", ErrIllegalRiichi)
+	ErrRiichiNoPoints  = fmt.Errorf("%w: insufficient funds", ErrIllegalRiichi)
+)
+
 // ErrFuritenRon is returned when a ron claim is rejected because of furiten.
 var ErrFuritenRon = errors.New("game: ron blocked by furiten")
 
