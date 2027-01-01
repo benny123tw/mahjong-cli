@@ -41,6 +41,7 @@ var English = Texts{
 	SeedKeys:    "↑/↓ Move   0-9 Type   Enter Select   Esc Back",
 
 	Tiles:        "Tiles",
+	Language:     "Language",
 	Chinese:      "Chinese",
 	ASCII:        "ASCII",
 	SettingsKeys: "↑/↓ Move   ←/→ Change   Esc Back",

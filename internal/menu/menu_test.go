@@ -112,14 +112,15 @@ func line(t *testing.T, m Model, part string) string {
 func isQuit(cmd tea.Cmd) bool { return cmd != nil && cmd() == tea.Quit() }
 
 // checkMatch compares the match on the screen with a new one from the seed and
-// the rules, in the default tile style.
+// the rules, with the default settings.
 func checkMatch(t *testing.T, m Model, seed int64, rules game.MatchOptions) {
 	t.Helper()
-	checkMatchTiles(t, m, seed, rules, play.HanziRenderer{})
+	checkMatchLooks(t, m, seed, rules, play.HanziRenderer{}, &text.English)
 }
 
-func checkMatchTiles(
-	t *testing.T, m Model, seed int64, rules game.MatchOptions, tiles play.Renderer,
+func checkMatchLooks(
+	t *testing.T, m Model, seed int64, rules game.MatchOptions,
+	tiles play.Renderer, language *text.Texts,
 ) {
 	t.Helper()
 	s, ok := m.screen.(matchScreen)
@@ -127,9 +128,11 @@ func checkMatchTiles(
 		t.Fatalf("no match is showing:\n%s", shown(m))
 	}
 	want, _ := play.NewWithMatch(tiles, game.NewMatchWithOptions(seed, rules)).
+		WithLanguage(language).
 		Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 	if !reflect.DeepEqual(s.table, want) {
-		t.Errorf("the match is not a new one with seed %d, %+v, and %T", seed, rules, tiles)
+		t.Errorf("the match is not a new one with seed %d, %+v, %T, and the language %s",
+			seed, rules, tiles, language.Code)
 	}
 	if m.Seed() != seed {
 		t.Errorf("Seed() = %d, want %d", m.Seed(), seed)
@@ -137,6 +140,11 @@ func checkMatchTiles(
 }
 
 var defaultRules = game.MatchOptions{Akadora: true}
+
+func inChinese(m Model) Model {
+	m.settings.Language = text.TraditionalChinese.Code
+	return m
+}
 
 func TestScreens(t *testing.T) {
 	mainMenu := newMenu(t)
@@ -209,8 +217,41 @@ func TestScreens(t *testing.T) {
                 Settings
 
               ▸ Tiles        ‹ Chinese ›
+                Language     ‹ English ›
 
               ↑/↓ Move   ←/→ Change   Esc Back`},
+		"Chinese main menu": {inChinese(longest), `
+                      麻雀  MAHJONG
+
+              ▸ 繼續         南四局，1000 本場，100000 點
+                新對局
+                設定
+                離開
+
+              ↑/↓ 移動   Enter 確定   Q 離開`},
+		"Chinese question": {inChinese(replace), `
+                要取代已存的對局嗎？
+
+              ▸ 否
+                是
+
+              ↑/↓ 移動   Enter 確定   Esc 返回`},
+		"Chinese new game": {inChinese(newGame), `
+                新對局
+
+              ▸ 開始
+                種子碼       隨機
+                對局長度     ‹ 半莊 ›
+                赤寶牌       ‹ 開 ›
+
+              ↑/↓ 移動   ←/→ 變更   Enter 確定   Esc 返回`},
+		"Chinese settings": {inChinese(settings), `
+                設定
+
+              ▸ 牌面         ‹ 中文 ›
+                語言         ‹ 繁體中文 ›
+
+              ↑/↓ 移動   ←/→ 變更   Esc 返回`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got, want := shown(screen.m), strings.TrimPrefix(screen.want, "\n"); got != want {

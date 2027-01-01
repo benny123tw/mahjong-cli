@@ -58,6 +58,7 @@ type Texts struct {
 	// The settings.
 
 	Tiles        string
+	Language     string
 	Chinese      string
 	ASCII        string
 	SettingsKeys string

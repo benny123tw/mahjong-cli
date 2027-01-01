@@ -15,6 +15,7 @@ All texts on the screens were in English. Players asked for Traditional Chinese.
 ## Decision
 
 - **The screens have a language: English or Traditional Chinese.** English is the default. We do not read `LANG`, because Windows does not have it and macOS does not always set it.
+- **The settings of the main menu hold the language**, next to the tile style. `mahjong play` uses it too, and `--lang` wins for one match. A saved match does not hold a language, so it continues in the one that is set now.
 - **A language is one value of the struct `text.Texts`**, with one field for each text. A wrong field name does not compile. A test finds a text that is missing, or that has other format verbs than the English one.
 - **The engine has no language.** It answers with codes and errors, and the play screen looks up the text. The engine's names of the yaku are codes too: `yaku.Names` lists them, and a test finds a yaku without a translation.
 - **Yaku have their Chinese names on the Chinese screens**, such as 斷么九, and their romanized names on the English ones.

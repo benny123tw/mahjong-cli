@@ -131,8 +131,11 @@ func setSettings(t *testing.T, content string) {
 	}
 }
 
-// styleFor returns what tileRenderer returns and prints for the flags.
-func styleFor(t *testing.T, args string) (tiles play.Renderer, stderr string) {
+// screenFor returns the tile style and the language that play uses with the
+// flags, and what it prints about the settings.
+func screenFor(
+	t *testing.T, args string,
+) (tiles play.Renderer, language *text.Texts, stderr string) {
 	t.Helper()
 	resetPlayFlags(t)
 	if err := playCmd.ParseFlags(strings.Fields(args)); err != nil {
@@ -141,8 +144,12 @@ func styleFor(t *testing.T, args string) (tiles play.Renderer, stderr string) {
 	var out strings.Builder
 	playCmd.SetErr(&out)
 	defer playCmd.SetErr(nil)
-	tiles = tileRenderer(playCmd)
-	return tiles, out.String()
+	settings := playSettings(playCmd)
+	language, err := screenLanguage(playCmd, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tileRenderer(playCmd, settings), language, out.String()
 }
 
 func resetPlayFlags(t *testing.T) {
@@ -156,46 +163,44 @@ func resetPlayFlags(t *testing.T) {
 	})
 }
 
-func TestTheASCIIFlagWinsOverTheSettings(t *testing.T) {
-	const chinese, ascii, damaged = `{"tiles": "chinese"}`, `{"tiles": "ascii"}`, `{"tiles"`
+func TestTheFlagsWinOverTheSettings(t *testing.T) {
+	const (
+		first   = `{"tiles": "chinese", "language": "en"}`
+		second  = `{"tiles": "ascii", "language": "zh-TW"}`
+		unknown = `{"tiles": "foo", "language": "xx"}`
+		damaged = `{"tiles"`
+	)
+	hanzi, ascii := play.HanziRenderer{}, play.ASCIIRenderer{}
+	english, chinese := &text.English, &text.TraditionalChinese
 	for _, tt := range []struct {
 		settings, args string
-		want           play.Renderer
+		tiles          play.Renderer
+		language       *text.Texts
 		warns          bool
 	}{
-		{chinese, "", play.HanziRenderer{}, false},
-		{chinese, "--ascii", play.ASCIIRenderer{}, false},
-		{ascii, "", play.ASCIIRenderer{}, false},
-		{ascii, "--ascii=false", play.HanziRenderer{}, false},
-		{damaged, "", play.HanziRenderer{}, true},
-		{damaged, "--ascii", play.ASCIIRenderer{}, false},
+		{first, "", hanzi, english, false},
+		{first, "--ascii", ascii, english, false},
+		{first, "--lang zh-TW", hanzi, chinese, false},
+		{second, "", ascii, chinese, false},
+		{second, "--ascii=false", hanzi, chinese, false},
+		{second, "--lang en", ascii, english, false},
+		{unknown, "", hanzi, english, false},
+		{damaged, "", hanzi, english, true},
+		{damaged, "--ascii", ascii, english, true},
+		{damaged, "--lang zh-TW", hanzi, chinese, true},
+		{damaged, "--ascii --lang zh-TW", ascii, chinese, false},
 	} {
 		t.Run(tt.settings+tt.args, func(t *testing.T) {
 			setSettings(t, tt.settings)
-			got, stderr := styleFor(t, tt.args)
-			if got != tt.want {
-				t.Errorf("the tiles are %T, want %T", got, tt.want)
+			tiles, language, stderr := screenFor(t, tt.args)
+			if tiles != tt.tiles {
+				t.Errorf("the tiles are %T, want %T", tiles, tt.tiles)
+			}
+			if language != tt.language {
+				t.Errorf("the language is %s, want %s", language.Code, tt.language.Code)
 			}
 			if (stderr != "") != tt.warns {
 				t.Errorf("stderr = %q, want a line: %v", stderr, tt.warns)
-			}
-		})
-	}
-}
-
-func TestTheLangFlagSetsTheLanguage(t *testing.T) {
-	for args, want := range map[string]*text.Texts{
-		"":             &text.English,
-		"--lang en":    &text.English,
-		"--lang zh-TW": &text.TraditionalChinese,
-	} {
-		t.Run(args, func(t *testing.T) {
-			resetPlayFlags(t)
-			if err := playCmd.ParseFlags(strings.Fields(args)); err != nil {
-				t.Fatal(err)
-			}
-			if got, err := screenLanguage(); got != want || err != nil {
-				t.Errorf("language = %v, %v, want %s", got, err, want.Name)
 			}
 		})
 	}
@@ -212,9 +217,10 @@ func TestAnUnknownLanguageStopsPlay(t *testing.T) {
 
 func TestPlayWithoutSettings(t *testing.T) {
 	check := func(missing string) {
-		if got, stderr := styleFor(t, ""); got != (play.HanziRenderer{}) || stderr != "" {
-			t.Errorf("no %s: the tiles are %T and stderr = %q, want the default and nothing",
-				missing, got, stderr)
+		tiles, language, stderr := screenFor(t, "")
+		if tiles != (play.HanziRenderer{}) || language != &text.English || stderr != "" {
+			t.Errorf("no %s: %T, %s, and stderr = %q, want the defaults and nothing",
+				missing, tiles, language.Code, stderr)
 		}
 	}
 	tempSettings(t)
@@ -253,7 +259,11 @@ func TestPlayDoesNotTouchTheSavedMatch(t *testing.T) {
 			t.Fatal("the command does not stop before the screen opens")
 		}
 		var m tea.Model = play.NewWithMatch(
-			tileRenderer(playCmd), game.NewMatchWithOptions(4, matchOptions()),
+			tileRenderer(
+				playCmd,
+				playSettings(playCmd),
+			),
+			game.NewMatchWithOptions(4, matchOptions()),
 		)
 		tick := m.Init()()
 		for range 20 {

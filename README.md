@@ -49,7 +49,9 @@ New game sets the seed, the length, and the red fives of a match. The seed is a
 whole number, and an empty seed or 0 picks a random one. `Q` leaves the match and
 goes back to the menu. When the program ends, it prints the seed of the last match.
 
-Settings sets the tile style: Chinese characters or ASCII. The menu keeps it in
+Settings sets the tile style, Chinese characters or ASCII, and the language of the
+screens, English or Traditional Chinese (繁體中文). You can change the language in
+the middle of a saved match. The menu keeps the settings in
 `mahjong-cli/settings.json` in your config directory:
 `~/Library/Application Support` on macOS, `~/.config` on Linux, or `%AppData%` on
 Windows.
@@ -73,13 +75,13 @@ mahjong play --seed 42       # deterministic shuffle (printed at startup)
 mahjong play --ascii         # tiles as boxes with codes (5p), not Chinese characters
 mahjong play --no-akadora    # disable red fives
 mahjong play --east-only     # short match that ends after East 4
-mahjong play --lang zh-TW    # the screens in Traditional Chinese (default: en)
+mahjong play --lang zh-TW    # the screens in Traditional Chinese, or in English with en
 mahjong play --demo-end ron  # boot directly into the end-of-hand reveal panel
                              # (useful for inspecting the win/draw display)
 ```
 
-Without `--ascii`, the tile style comes from the settings of the main menu.
-`--ascii=false` gives you Chinese characters for one match.
+Without `--ascii` and `--lang`, the tile style and the language come from the
+settings of the main menu. `--ascii=false` gives you Chinese characters for one match.
 
 `--demo-end` accepts: `ron`, `tsumo`, `chankan`, `ryuukyoku`.
 

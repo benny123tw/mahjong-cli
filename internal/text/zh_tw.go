@@ -41,6 +41,7 @@ var TraditionalChinese = Texts{
 	SeedKeys:    "↑/↓ 移動   0-9 輸入   Enter 確定   Esc 返回",
 
 	Tiles:        "牌面",
+	Language:     "語言",
 	Chinese:      "中文",
 	ASCII:        "ASCII",
 	SettingsKeys: "↑/↓ 移動   ←/→ 變更   Esc 返回",

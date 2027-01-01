@@ -81,7 +81,7 @@ func (m Model) Seed() int64 { return *m.seed }
 func (m Model) SaveError() error { return *m.saveErr }
 
 // texts returns all texts of the menu.
-func (m Model) texts() *text.Texts { return &text.English }
+func (m Model) texts() *text.Texts { return m.settings.Texts() }
 
 func (m Model) Init() tea.Cmd { return nil }
 
