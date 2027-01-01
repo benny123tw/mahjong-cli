@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
@@ -14,6 +15,28 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 	"github.com/benny123tw/mahjong-cli/internal/text"
 )
+
+// handleEndPanelKey takes every key while the panel is showing. The panel can come up
+// while the player presses a key for the table, such as L to move the cursor, so only
+// the keys that it shows do something.
+func (m Model) handleEndPanelKey(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "enter":
+		m.pendingTransition = nil
+		if m.match.IsFinished() {
+			return m, nil
+		}
+		m.game = m.match.CurrentGame()
+		m.ackText = ""
+		m.peekVisible = false
+		return m.settle().startBotTicks()
+	case "y":
+		m.guide.open = true
+	case "q":
+		return m, leave
+	}
+	return m, nil
+}
 
 // renderEndPanel renders the end-of-hand reveal panel for each outcome: ron,
 // tsumo, and ryuukyoku. Returns "" when the hand is not over, or when there is no
@@ -53,7 +76,10 @@ func (m Model) renderWinPanel(
 	result *calc.Result,
 ) string {
 	header := m.formatWinHeader(winner, loser, winTile)
-	hands := m.renderRevealRows(winner, loser, winTile, m.isChankan())
+	hands := make([]string, 0, 4)
+	for s := range game.Seat(4) {
+		hands = append(hands, m.renderSeatRow(s, ""))
+	}
 	rows := []string{labelStyle.Render(formatYakuList(m.texts(), result, m.screenWidth()))}
 	if ura := m.game.UradoraIndicators(winner); len(ura) > 0 {
 		rows = append(rows, labelStyle.Render(fmt.Sprintf(m.texts().UraDora, m.tileNames(ura))))
@@ -76,7 +102,7 @@ func (m Model) renderRyuukyokuPanel(o game.OutcomeRyuukyoku) string {
 		if tenpai[s] {
 			tag = m.texts().Tenpai
 		}
-		hands = append(hands, m.renderSeatRow(s, m.game.Hand(s), nil, tag))
+		hands = append(hands, m.renderSeatRow(s, tag))
 	}
 	return m.stackPanel(m.texts().Ryuukyoku, hands, labelStyle.Render(m.deltasRow(
 		m.pendingTransition.Deltas, m.pendingTransition.NewTotals,
@@ -95,7 +121,7 @@ func (m Model) stackPanel(header string, hands []string, result string) string {
 		hands[i] = lipgloss.PlaceHorizontal(lipgloss.Width(block), lipgloss.Left, hand)
 	}
 	parts := append([]string{statusStyle.Render(header)}, hands...)
-	return m.stack(append(parts, result, liveKeyStyle.Render(m.texts().AnyKey))...)
+	return m.stack(append(parts, result, m.renderKeys(m.endPanelKeys(), "   "))...)
 }
 
 func tenpaiSet(seats []game.Seat) [4]bool {
@@ -130,48 +156,40 @@ func (m Model) isChankan() bool {
 	return ron.Chankan
 }
 
-// renderRevealRows builds the four seat-rows of the win panel. After a ron, the
-// winning tile is not in the winner's hand yet. After a chankan, it is still in
-// the hand of the seat that declared the kan.
-func (m Model) renderRevealRows(
-	winner game.Seat,
-	loser *game.Seat,
-	winTile tile.Tile,
-	chankan bool,
-) []string {
-	rows := make([]string, 0, 4)
-	for s := range game.Seat(4) {
-		tiles := slices.Clone(m.game.Hand(s))
-		if s == winner {
-			if loser != nil {
-				tiles = append(tiles, winTile)
-			}
-			rows = append(rows, m.renderSeatRow(s, tiles, &winTile, ""))
-			continue
+// finalHand returns the concealed tiles of a seat at the end of the hand, and the
+// winning tile, which is nil unless the seat won. After a ron, the engine does not have
+// the winning tile in the hand of the winner. After a chankan, it still has it in the
+// hand of the seat that declared the kan.
+func (m Model) finalHand(s game.Seat) ([]tile.Tile, *tile.Tile) {
+	tiles := slices.Clone(m.game.Hand(s))
+	st, _ := m.game.State().(game.StateRoundOver)
+	switch o := st.Outcome.(type) {
+	case game.OutcomeTsumo:
+		if s == o.Winner {
+			return tiles, &o.Tile
 		}
-		if chankan && s == *loser {
-			if i := slices.Index(tiles, winTile); i >= 0 {
+	case game.OutcomeRon:
+		if s == o.Winner {
+			return append(tiles, o.Tile), &o.Tile
+		}
+		if o.Chankan && s == o.Loser {
+			if i := slices.Index(tiles, o.Tile); i >= 0 {
 				tiles = slices.Delete(tiles, i, i+1)
 			}
 		}
-		rows = append(rows, m.renderSeatRow(s, tiles, nil, ""))
 	}
-	return rows
+	return tiles, nil
 }
 
 // renderSeatRow renders one row of the reveal panel: label, face-up hand, and
-// open melds, then the tag, if any. winTile is nil unless the seat won. It marks
-// the row and highlights that tile.
+// open melds, then the tag, if any. It marks the row of the winner and highlights the
+// winning tile.
 //
 // A hand of 14 tiles leaves 8 of 64 columns, so the tight form puts the label and
 // the tag under each other, beside the tiles.
-func (m Model) renderSeatRow(
-	s game.Seat,
-	tiles []tile.Tile,
-	winTile *tile.Tile,
-	tag string,
-) string {
+func (m Model) renderSeatRow(s game.Seat, tag string) string {
 	t := m.texts()
+	tiles, winTile := m.finalHand(s)
 	win := t.Win + " " // without brackets, because [W] on a meld means a tile from West
 	prefix, style := strings.Repeat(" ", lipgloss.Width(win)), lipgloss.NewStyle()
 	if winTile != nil {

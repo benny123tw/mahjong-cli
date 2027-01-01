@@ -209,7 +209,7 @@ func TestLastHandShowsItsPanelBeforeTheStandings(t *testing.T) {
 	if view := m.View().Content; !strings.Contains(view, "RON") {
 		t.Fatalf("no end-of-hand panel after the winning tick:\n%s", view)
 	}
-	m = pressKey(t, m, "x")
+	m = pressKey(t, m, "enter")
 	if view := m.View().Content; !strings.Contains(view, "tobi: East") {
 		t.Errorf("no standings after the panel:\n%s", view)
 	}
@@ -559,7 +559,7 @@ func TestWinPanelShowsUradoraOnlyAfterRiichi(t *testing.T) {
 					m := size.show(NewWithMatch(size.renderer, gm))
 					screen := pressKey(t, m, "r").View().Content
 
-					if !strings.Contains(screen, size.language.AnyKey) {
+					if !strings.Contains(screen, "Enter "+size.language.KeyContinue) {
 						t.Fatalf("no win panel:\n%s", screen)
 					}
 					if h := lipgloss.Height(screen); h > size.height {

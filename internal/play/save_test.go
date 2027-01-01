@@ -83,7 +83,7 @@ func playOn(t *testing.T, m Model, calls bool) Model {
 		return m
 	}
 	if m.pendingTransition != nil {
-		return pressKey(t, m, "x")
+		return pressKey(t, m, "enter")
 	}
 	keys := []string{"r", " "}
 	if calls {
@@ -245,7 +245,7 @@ func TestSaveOnTheEndPanelContinuesWithTheNextHand(t *testing.T) {
 	}
 	// The human is the dealer now. The restore draws the first tile, like the key
 	// that closes the panel.
-	m = pressKey(t, m, "x")
+	m = pressKey(t, m, "enter")
 	if got, want := position(restored), position(m); got != want || !m.isHumanDiscard() {
 		t.Errorf("restored\n%s\nwant\n%s", got, want)
 	}

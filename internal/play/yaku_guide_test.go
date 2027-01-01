@@ -11,6 +11,7 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/hand"
+	"github.com/benny123tw/mahjong-cli/internal/riichi/score"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/yaku"
 	"github.com/benny123tw/mahjong-cli/internal/text"
@@ -256,6 +257,59 @@ func TestGuideFitsAboveEveryHand(t *testing.T) {
 	}
 }
 
+// TestGuideShowsTheFinalHand ends hands in every way. Riichi has no example, so all
+// tiles on the screen are from the hand.
+func TestGuideShowsTheFinalHand(t *testing.T) {
+	const waiting = "234678m34p23488s" // and a 5p, which is the winning tile
+	win := tiles(t, "5p")[0]
+	result := &calc.Result{Award: score.Compute(1, 30, false, false, false)}
+	ron := func(winner, loser game.Seat, chankan bool) game.Outcome {
+		return game.OutcomeRon{
+			Winner: winner, Loser: loser, Tile: win, Result: result, Chankan: chankan,
+		}
+	}
+	for name, tt := range map[string]struct {
+		held     string // by the engine
+		outcome  game.Outcome
+		wins     int // winning tiles in the hand
+		selected bool
+	}{
+		"ron":     {waiting, ron(HumanSeat, game.SeatEast, false), 1, true},
+		"chankan": {waiting, ron(HumanSeat, game.SeatEast, true), 1, true},
+		"tsumo": {
+			waiting + "5p", game.OutcomeTsumo{Winner: HumanSeat, Tile: win, Result: result}, 1, true,
+		},
+		"robbed of the tile":     {waiting + "5p", ron(game.SeatWest, HumanSeat, true), 0, false},
+		"holds the tile as well": {waiting + "5p", ron(game.SeatWest, HumanSeat, false), 1, false},
+		"win of two bots":        {waiting, ron(game.SeatWest, game.SeatEast, true), 0, false},
+		"draw":                   {waiting, game.OutcomeRyuukyoku{}, 0, false},
+	} {
+		for _, size := range screenSizes {
+			t.Run(name+"/"+size.String(), func(t *testing.T) {
+				t.Parallel()
+				m, g := newTable(t)
+				g.SetTestHand(HumanSeat, tiles(t, tt.held))
+				m = openGuide(t, size.show(endHand(t, m, tt.outcome)), entryNamed(t, "Riichi"))
+				screen := wantFit(t, m.View().Content, size)
+				want := countTiles(tiles(t, waiting))
+				want[win] = tt.wins
+				for x, n := range want {
+					if got := len(handTiles(screen, size.renderer, x)); got != n {
+						t.Errorf("%d %s in the hand, want %d", got, x, n)
+					}
+				}
+				marked := places(screen, plain(size.renderer.Tile(win, true)))
+				if size.renderer == (HanziRenderer{}) && (len(marked) == 1) != tt.selected {
+					t.Errorf("%d marked winning tiles, want one = %v", len(marked), tt.selected)
+				}
+				if t.Failed() {
+					t.Log("\n" + screen)
+				}
+			})
+		}
+	}
+}
+
 // TestGuideWindowKeepsItsSize also covers the time before the first size message.
 func TestGuideWindowKeepsItsSize(t *testing.T) {
 	table, _ := newTable(t)
@@ -322,6 +376,9 @@ func guideStates(t *testing.T) map[string]Model {
 	m, g = newTable(t)
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatWest})
 	states["turn of a bot"] = m.settle()
+
+	m, _ = newTable(t)
+	states["end of the hand"] = endHand(t, m, game.OutcomeRyuukyoku{})
 	return states
 }
 
@@ -347,6 +404,9 @@ func TestGuideChangesNothingInTheGame(t *testing.T) {
 				}
 				if m = pressKey(t, m, closeKey); m.View().Content != view {
 					t.Errorf("the screen is not the same as before:\n%s", m.View().Content)
+				}
+				if (m.pendingTransition == nil) != (name != "end of the hand") {
+					t.Error("the guide skips the result of the hand")
 				}
 				if fingerprint(m) != before || m.saved != saved {
 					t.Errorf("the game went from %s to %s", before, fingerprint(m))
@@ -404,19 +464,12 @@ func TestBotsWaitForTheGuide(t *testing.T) {
 	}
 }
 
-func TestGuideOnlyOpensDuringAHand(t *testing.T) {
-	t.Run("end of the hand", func(t *testing.T) {
-		m, g := newTable(t)
-		g.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRyuukyoku{}})
-		if m = pressKey(t, m.settle(), "y"); m.guide.open || m.game == g {
-			t.Errorf("y on the panel: open = %v, next hand = %v", m.guide.open, m.game != g)
-		}
-	})
+func TestGuideDoesNotOpenEverywhere(t *testing.T) {
 	t.Run("standings", func(t *testing.T) {
 		m, g := newTable(t)
 		m.match.SetTestScore(game.SeatEast, -100)
 		g.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRyuukyoku{}})
-		m = pressKey(t, m.settle(), "x")
+		m = pressKey(t, m.settle(), "enter")
 		if !m.match.IsFinished() {
 			t.Fatal("the match goes on")
 		}

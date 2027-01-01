@@ -48,7 +48,7 @@ func tableInHand(t *testing.T, renderer Renderer, index int) Model {
 	t.Helper()
 	m := NewWithMatch(renderer, game.NewMatch(7))
 	for range index {
-		m = pressKey(t, endHand(t, m, game.OutcomeRyuukyoku{}), "x")
+		m = pressKey(t, endHand(t, m, game.OutcomeRyuukyoku{}), "enter")
 	}
 	if got := m.match.HandIndex(); got != index {
 		t.Fatalf("hand index = %d, want %d", got, index)
@@ -193,7 +193,7 @@ func TestStandingsNameTheWindsOfTheLastHand(t *testing.T) {
 		Winner: game.SeatWest, Loser: HumanSeat, Tile: tile.Tile{ID: tile.P5},
 		Result: &calc.Result{Award: score.Compute(1, 30, false, false, false)},
 	})
-	screen := plain(pressKey(t, m, "x").View().Content)
+	screen := plain(pressKey(t, m, "enter").View().Content)
 	// The win is worth 1000, and 300 more for the honba of the draw in East 1.
 	want := `
   South         43300

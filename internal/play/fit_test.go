@@ -502,7 +502,7 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 				screen := wantFit(t, m.renderEndPanel(), size)
 
 				texts := size.language
-				wantShown(t, screen, texts.AnyKey, 1)
+				wantShown(t, screen, plain(m.renderKeys(m.endPanelKeys(), "   ")), 1)
 				for s := range game.Seat(4) {
 					wantShown(t, screen, m.windName(s), 2) // the hand and the points
 					points := fmt.Sprintf(

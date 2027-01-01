@@ -39,8 +39,18 @@ func (m Model) shortFooterKeys() []KeyBinding {
 	}
 }
 
-// isKeyLive reports whether the key does something while the action footer is
-// showing.
+// endPanelKeys returns the footer of the end-of-hand panel, which has all keys that
+// work there.
+func (m Model) endPanelKeys() []KeyBinding {
+	t := m.texts()
+	return []KeyBinding{
+		{Key: "Enter", Label: t.KeyContinue},
+		{Key: "Y", Label: t.KeyYaku},
+		{Key: "Q", Label: t.KeyQuit},
+	}
+}
+
+// isKeyLive reports whether the key does something while its footer is showing.
 func (m Model) isKeyLive(key string) bool {
 	switch key {
 	case "D":

@@ -202,7 +202,7 @@ func guideBorder() lipgloss.Border {
 // renderGuide draws the window in place of the table, above the human's hand.
 func (m Model) renderGuide() string {
 	return m.fit(func(m Model) string {
-		hand, keys := m.renderHand(), liveKeyStyle.Render(m.texts().GuideKeys)
+		hand, keys := m.renderGuideHand(), liveKeyStyle.Render(m.texts().GuideKeys)
 		height := m.height
 		if m.width == 0 { // before the first WindowSizeMsg
 			_, height = tierMinSize(TierDefault)
@@ -214,6 +214,14 @@ func (m Model) renderGuide() string {
 		rows := min(guideMaxRows, max(guideMinRows, room-guideChrome))
 		return m.stack(m.renderGuideWindow(rows), hand, keys)
 	})
+}
+
+// renderGuideHand draws the human's hand, which has the winning tile after a win.
+func (m Model) renderGuideHand() string {
+	if m.pendingTransition == nil {
+		return m.renderHand()
+	}
+	return m.addHumanMelds(m.renderSeatHand(m.finalHand(HumanSeat)))
 }
 
 // renderGuideWindow draws the tabs, the list of yaku, and the selected yaku. The

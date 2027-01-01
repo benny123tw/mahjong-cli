@@ -234,19 +234,22 @@ func TestTheNextHandIsSavedAtItsStart(t *testing.T) {
 	dir := t.TempDir()
 	m := openWinningHand(t, newMenuWith(t, store.New(dir)), 0)
 	m, _ = press(t, m, "t")
-	line(t, m, "[Any key — Continue]")
+	line(t, m, "Enter Continue   Y Yaku   Q Quit")
 	checkSaved(t, m, filepath.Join(dir, "match.json"))
 	points := m.saved.Points()
 
-	next, _ := press(t, m, "x")
-	m = newMenuWith(t, store.New(dir))
-	if got := line(t, m, "▸"); !strings.HasPrefix(got, "▸ Continue     East 2, 0 honba, ") ||
-		points <= 25000 {
-		t.Errorf("%q is selected", got)
-	}
-	m, _ = press(t, m, "enter")
-	if got, want := shown(m), shown(next); got != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	next, _ := press(t, m, "enter")
+	for name, m := range map[string]Model{
+		"same program": leave(t, m), "restart": newMenuWith(t, store.New(dir)),
+	} {
+		if got := line(t, m, "▸"); !strings.HasPrefix(got, "▸ Continue     East 2, 0 honba, ") ||
+			points <= 25000 {
+			t.Errorf("%s: %q is selected", name, got)
+		}
+		m, _ = press(t, m, "enter")
+		if got, want := shown(m), shown(next); got != want {
+			t.Errorf("%s: got:\n%s\nwant:\n%s", name, got, want)
+		}
 	}
 }
 
@@ -259,7 +262,7 @@ func TestAFinishedMatchHasNoSave(t *testing.T) {
 	if exists(path) {
 		t.Error("the save is still there after the last hand")
 	}
-	m, _ = press(t, m, "x")
+	m, _ = press(t, m, "enter")
 	line(t, m, "Hanchan complete")
 	for name, m := range map[string]Model{
 		"same program": leave(t, m), "restart": newMenuWith(t, store.New(dir)),

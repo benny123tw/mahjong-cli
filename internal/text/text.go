@@ -174,7 +174,8 @@ type Texts struct {
 	UraDora   string // tiles
 	Totals    string // han, fu, base points
 	Yakuman   string // base points
-	AnyKey    string
+	// KeyContinue goes on to the next hand, or to the standings after the last one.
+	KeyContinue string
 
 	// The standings at the end of a match.
 
