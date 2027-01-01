@@ -23,46 +23,47 @@ type Texts struct {
 
 	// The first screen of the menu.
 
-	Title         string
 	Continue      string
 	NewGame       string
 	Settings      string
-	Quit          string
-	MainKeys      string
 	SavedMatch    string // hand, honba, points
+	NoSave        string
 	CannotRead    string
 	MatchNotSaved string
 
 	// The question before a new match replaces the saved one.
 
-	Replace     string
-	No          string
-	Yes         string
-	ReplaceKeys string
+	Replace string
+	No      string
+	Yes     string
 
 	// The options of a new match.
 
-	Start       string
-	Seed        string
-	Random      string
-	NotValid    string
-	Length      string
-	Hanchan     string
-	EastOnly    string
-	RedFives    string
-	On          string
-	Off         string
-	NewGameKeys string
-	SeedKeys    string
+	Start    string
+	Seed     string
+	Random   string
+	NotValid string
+	Length   string
+	Hanchan  string
+	EastOnly string
+	RedFives string
+	On       string
+	Off      string
 
 	// The settings.
 
-	Tiles        string
-	Language     string
-	Chinese      string
-	ASCII        string
-	SettingsKeys string
-	NotSaved     string
+	Tiles    string
+	Language string
+	Chinese  string
+	ASCII    string
+	NotSaved string
+
+	// The labels of the keys in the menu. KeyBack and KeyQuit are below.
+
+	MenuMove    string
+	MenuChange  string
+	MenuType    string
+	MenuConfirm string
 
 	// The names of the players. A name says the place at the table first, because that
 	// does not change in a match.

@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/benny123tw/mahjong-cli/internal/paint"
 	"github.com/benny123tw/mahjong-cli/internal/play"
 	"github.com/benny123tw/mahjong-cli/internal/store"
 	"github.com/benny123tw/mahjong-cli/internal/text"
@@ -113,5 +114,8 @@ func (s settingsScreen) change(settings Settings) Settings {
 }
 
 func (s settingsScreen) view(m Model) string {
-	return m.page(indent+m.texts().Settings, s.rows(m), s.cursor, m.texts().SettingsKeys)
+	return m.draw(page{
+		heading: m.texts().Settings, rows: s.rows(m), cursor: s.cursor,
+		keys: []paint.Key{m.moveKey(), m.changeKey(), m.backKey()},
+	})
 }

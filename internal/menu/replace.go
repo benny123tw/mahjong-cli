@@ -3,6 +3,7 @@ package menu
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/benny123tw/mahjong-cli/internal/paint"
 	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
@@ -39,5 +40,8 @@ func (s replaceSave) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (s replaceSave) view(m Model) string {
-	return m.page(indent+m.texts().Replace, s.rows(m.texts()), s.cursor, m.texts().ReplaceKeys)
+	return m.draw(page{
+		heading: m.texts().Replace, rows: s.rows(m.texts()), cursor: s.cursor,
+		keys: []paint.Key{m.moveKey(), m.confirmKey(), m.backKey()},
+	})
 }

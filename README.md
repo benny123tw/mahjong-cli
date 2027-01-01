@@ -62,6 +62,9 @@ is one save, so New game asks before it replaces it. A finished match has no sav
 Two menus that are open at the same time overwrite each other's save.
 After an update, a match can go back to the start of its hand.
 
+The bottom left corner shows the version of a release. `mahjong version` also names
+other builds.
+
 When the input or the output is not a terminal, `mahjong` prints the help text.
 
 ### Play

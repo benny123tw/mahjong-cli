@@ -58,6 +58,23 @@ func TestTheRootSaysWhenTheMatchIsNotSaved(t *testing.T) {
 	}
 }
 
+func TestTheMenuShowsOnlyTheVersionOfARelease(t *testing.T) {
+	for version, want := range map[string]string{
+		"0.3.0":                               "v0.3.0",
+		"v0.3.0":                              "v0.3.0",
+		"12.10.11":                            "v12.10.11",
+		"0.3.0+dirty":                         "",
+		"0.3.1-0.20270101094255-a48e7d9eb173": "",
+		"(devel)":                             "",
+		"unknown":                             "",
+		"":                                    "",
+	} {
+		if got := releaseName(version); got != want {
+			t.Errorf("releaseName(%q) = %q, want %q", version, got, want)
+		}
+	}
+}
+
 func TestUnknownCommand(t *testing.T) {
 	stdout, _, err := runWithArgs(t, []string{"foo"})
 	if want := `unknown command "foo" for "mahjong"`; err == nil || err.Error() != want {

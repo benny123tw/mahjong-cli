@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"regexp"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
@@ -26,11 +27,22 @@ var rootCmd = &cobra.Command{
 			return cmd.Help()
 		}
 		files, _ := store.Default() // the menu says when it cannot save
-		m := menu.New(randomSeed, files)
+		m := menu.New(randomSeed, files).WithVersion(releaseName(buildInfo.Version))
 		_, err := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(out)).Run()
 		printLastMatch(cmd, m)
 		return err
 	},
+}
+
+var releasePattern = regexp.MustCompile(`^v?([0-9]+\.[0-9]+\.[0-9]+)$`)
+
+// releaseName returns the name of a release, such as v1.2.3, or "" for another build. The
+// version of such a build can be too long for a corner of the menu.
+func releaseName(version string) string {
+	if parts := releasePattern.FindStringSubmatch(version); parts != nil {
+		return "v" + parts[1]
+	}
+	return ""
 }
 
 // printLastMatch prints what the player has to know after the menu has closed.

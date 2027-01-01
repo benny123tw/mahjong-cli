@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
+	"github.com/benny123tw/mahjong-cli/internal/paint"
 	"github.com/benny123tw/mahjong-cli/internal/play"
 	"github.com/benny123tw/mahjong-cli/internal/text"
 )
@@ -35,7 +36,8 @@ func (s newGame) rows(t *text.Texts) []row {
 	if seed == "" {
 		seed = t.Random
 	}
-	if _, err := s.seedNumber(); err != nil {
+	_, err := s.seedNumber()
+	if err != nil {
 		seed += "  " + t.NotValid
 	}
 	length, redFives := t.Hanchan, t.On
@@ -47,7 +49,7 @@ func (s newGame) rows(t *text.Texts) []row {
 	}
 	return []row{
 		newGameStart:    {label: t.Start},
-		newGameSeed:     {label: t.Seed, value: seed},
+		newGameSeed:     {label: t.Seed, value: seed, wrong: err != nil},
 		newGameLength:   {label: t.Length, value: choice(length)},
 		newGameRedFives: {label: t.RedFives, value: choice(redFives)},
 	}
@@ -133,9 +135,15 @@ func (s newGame) start(m *Model) (screen, tea.Cmd) {
 }
 
 func (s newGame) view(m Model) string {
-	keys := m.texts().NewGameKeys
-	if s.cursor == newGameSeed {
-		keys = m.texts().SeedKeys
+	t := m.texts()
+	keys := []paint.Key{m.moveKey()}
+	switch s.cursor {
+	case newGameStart:
+	case newGameSeed:
+		keys = append(keys, paint.Key{Name: "0-9", Label: t.MenuType})
+	default:
+		keys = append(keys, m.changeKey())
 	}
-	return m.page(indent+m.texts().NewGame, s.rows(m.texts()), s.cursor, keys)
+	keys = append(keys, m.confirmKey(), m.backKey())
+	return m.draw(page{heading: t.NewGame, rows: s.rows(t), cursor: s.cursor, keys: keys})
 }
