@@ -407,6 +407,25 @@ func fourKans(t *testing.T, owner game.Seat, melds []game.Meld) *game.Match {
 	return gm
 }
 
+// TestThirteenWaitsFit covers the longest line with waits.
+func TestThirteenWaitsFit(t *testing.T) {
+	for _, size := range screenSizes {
+		t.Run(size.String(), func(t *testing.T) {
+			m, g := newTable(t)
+			g.SetTestHand(HumanSeat, tiles(t, "19m19p19s1234567z0m"))
+			g.SetTestState(game.StateAwaitingDiscard{Player: HumanSeat})
+			m.renderer = size.renderer
+			m = size.show(m)
+			m.peekVisible = true
+			m.cursor = 13
+			screen := wantFit(t, m.renderLayout(), size)
+			wantShown(t, screen, m.tileNames(tiles(t, "19m19p19s1234567z")), 1)
+			wantShown(t, screen, fmt.Sprintf(
+				size.language.Afterwards, m.tileName(tile.Tile{ID: tile.M5, Red: true})), 1)
+		})
+	}
+}
+
 // waits returns the start of the line with the waits.
 func waits(language *text.Texts) string {
 	start, _, _ := strings.Cut(language.Waits, "%")

@@ -189,15 +189,19 @@ func TestTheLangFlagSetsTheLanguage(t *testing.T) {
 		"--lang en":    &text.English,
 		"--lang zh-TW": &text.TraditionalChinese,
 	} {
-		resetPlayFlags(t)
-		if err := playCmd.ParseFlags(strings.Fields(args)); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := screenLanguage(); got != want || err != nil {
-			t.Errorf("%q: language = %v, %v, want %s", args, got, err, want.Name)
-		}
+		t.Run(args, func(t *testing.T) {
+			resetPlayFlags(t)
+			if err := playCmd.ParseFlags(strings.Fields(args)); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := screenLanguage(); got != want || err != nil {
+				t.Errorf("language = %v, %v, want %s", got, err, want.Name)
+			}
+		})
 	}
+}
 
+func TestAnUnknownLanguageStopsPlay(t *testing.T) {
 	resetPlayFlags(t)
 	tempSettings(t)
 	stdout, _, err := runWithArgs(t, []string{"play", "--lang", "xx"})

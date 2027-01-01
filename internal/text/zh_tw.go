@@ -83,7 +83,7 @@ var TraditionalChinese = Texts{
 
 	Waits:      "聽牌: %s",
 	NotTenpai:  "聽牌: (未聽)  向聽: %d",
-	Afterwards: "  (打出 %s 後)",
+	Afterwards: "  (打 %s)",
 
 	KeyMove:         "移動",
 	KeyJump:         "選牌",

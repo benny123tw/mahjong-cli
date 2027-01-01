@@ -346,7 +346,9 @@ func TestTheScreenSaysThatTheHandStartsAgain(t *testing.T) {
 					t.Error("the bots move and clear the message")
 				}
 				message := "[" + size.language.CannotRestore + "]"
-				wantShown(t, wantFit(t, m.View().Content, size), message, 1)
+				screen := wantFit(t, m.View().Content, size)
+				wantShown(t, screen, message, 1)
+				wantShown(t, screen, size.language.YourDiscards, 1)
 				if m = pressKey(t, m, "left"); m.ackText != "" {
 					t.Error("the message stays after the next key")
 				}
