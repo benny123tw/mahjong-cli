@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 2027-01-01. Changed on 2027-01-01: the play screen has a guide to the yaku. Changed on 2027-01-01: the texts of the table are short enough for every terminal.
+Accepted on 2027-01-01. Changed on 2027-01-01: the play screen has a guide to the yaku. Changed on 2027-01-01: the texts of the table are short enough for every terminal. Changed on 2027-01-01: the name of the game is a picture.
 
 ## Context
 
@@ -21,6 +21,7 @@ All texts on the screens were in English. Players asked for Traditional Chinese.
 - **Yaku have their Chinese names on the Chinese screens**, such as 斷么九, and their romanized names on the English ones.
 - **The rule of a yaku in the guide is a text of the screens**, in `YakuRules`, by the same codes. Its han and its example are in `internal/play`, and a test scores every example with the engine.
 - **A tile in a sentence has its Chinese name, such as 5筒, only when the cards are Chinese too.** With `--ascii` the tiles show codes, so the sentences use the same codes.
+- **The name of the game on the menu is MAHJONG in every language.** It is a picture made of seven tiles and the name of the program, so it is not a field of `text.Texts`.
 - **`mahjong calc`, `--help`, and the errors on stderr stay in English.**
 
 We rejected these alternatives:

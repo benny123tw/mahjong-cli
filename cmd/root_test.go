@@ -65,6 +65,7 @@ func TestTheMenuShowsOnlyTheVersionOfARelease(t *testing.T) {
 		"12.10.11":                            "v12.10.11",
 		"0.3.0+dirty":                         "",
 		"0.3.1-0.20270101094255-a48e7d9eb173": "",
+		"0.3.1-snapshot":                      "",
 		"(devel)":                             "",
 		"unknown":                             "",
 		"":                                    "",

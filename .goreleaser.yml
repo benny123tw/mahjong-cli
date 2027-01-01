@@ -49,8 +49,9 @@ archives:
 checksum:
   name_template: "checksums.txt"
 
+# The menu shows the version of a release, and a snapshot must not look like one.
 snapshot:
-  version_template: "{{ incpatch .Version }}"
+  version_template: "{{ incpatch .Version }}-snapshot"
 
 changelog:
   use: github

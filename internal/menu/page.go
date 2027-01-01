@@ -101,7 +101,7 @@ func (r row) draw(c *paint.Canvas, x, y int, selected bool, colors *paint.Palett
 }
 
 // The name of the game is a row of tiles, and the last one is the tile that was just
-// drawn.
+// drawn. It is a picture, and the same one in every language.
 const (
 	gameName = "MAHJONG"
 
