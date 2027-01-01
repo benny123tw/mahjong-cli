@@ -23,7 +23,7 @@ func visit(t *testing.T, name string, v reflect.Value, f func(name, text string)
 		for _, value := range v.Seq2() {
 			visit(t, name, value, f)
 		}
-	case reflect.Bool, reflect.Map: // CardNames and YakuNames
+	case reflect.Bool, reflect.Map: // CardNames, YakuNames, and YakuRules
 	default:
 		t.Fatalf("the test does not know a %s, the type of %s", v.Kind(), name)
 	}
@@ -78,6 +78,28 @@ func TestEveryYakuHasATranslation(t *testing.T) {
 			for name := range language.YakuNames {
 				if !slices.Contains(yaku.Names, name) {
 					t.Errorf("there is no yaku %q to translate", name)
+				}
+			}
+		})
+	}
+}
+
+func TestEveryYakuHasARule(t *testing.T) {
+	for _, language := range Languages {
+		t.Run(language.Code, func(t *testing.T) {
+			used := map[string]string{}
+			for _, name := range yaku.Names {
+				rule := language.YakuRules[name]
+				if rule == "" {
+					t.Errorf("%q has no rule", name)
+				} else if other, ok := used[rule]; ok {
+					t.Errorf("%q and %q have the same rule: %s", name, other, rule)
+				}
+				used[rule] = name
+			}
+			for name := range language.YakuRules {
+				if !slices.Contains(yaku.Names, name) {
+					t.Errorf("there is no yaku %q to explain", name)
 				}
 			}
 		})

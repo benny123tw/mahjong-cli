@@ -102,11 +102,17 @@ five is red and underlined. The terminal needs at least 64 columns and 24 rows.
 | `K`       | Kan — ankan or shouminkan on your turn; minkan in the call window                 |
 | `Spc`     | Pass the call window                                                              |
 | `?`       | Peek — toggle the waits, or the shanten when the hand is not tenpai               |
+| `Y`       | Yaku — open or close the guide to the yaku                                        |
 | `Q`       | Quit, or go back to the main menu                                                 |
 
 The drawn tile is rendered with a one-tile gap separating it from the
 sorted main hand; the cursor automatically jumps to it after each draw
 so a single `D` press tsumogiri-discards.
+
+The guide has the value and the rule of every yaku, and an example hand when the
+yaku depends on the tiles. `←` / `→` choose a value, `↑` / `↓` choose a yaku, and `Y`
+or `Esc` closes the guide. Your hand stays on the screen, and the bots wait until you
+close it.
 
 ### Calc
 
