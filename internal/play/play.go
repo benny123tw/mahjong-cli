@@ -1128,9 +1128,12 @@ func (m Model) renderHand() string {
 		}
 		cells = append(cells, m.renderer.Tile(t, i == m.cursor))
 	}
-	concealed := lipgloss.JoinHorizontal(lipgloss.Top, cells...)
+	return m.addHumanMelds(lipgloss.JoinHorizontal(lipgloss.Top, cells...))
+}
+
+func (m Model) addHumanMelds(hand string) string {
 	tierW, _ := tierMinSize(m.tier())
-	return m.addMelds(HumanSeat, concealed, m.handGap()+m.handGap(), tierW)
+	return m.addMelds(HumanSeat, hand, m.handGap()+m.handGap(), tierW)
 }
 
 // addMelds puts the open melds of a seat to the right of its hand, or below it
