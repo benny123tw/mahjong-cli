@@ -10,6 +10,7 @@ import (
 
 	"github.com/benny123tw/mahjong-cli/internal/play"
 	"github.com/benny123tw/mahjong-cli/internal/store"
+	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
 const (
@@ -37,7 +38,7 @@ func checkFile(t *testing.T, path, want string) {
 
 func checkRow(t *testing.T, m Model, want string) {
 	t.Helper()
-	if got := line(t, m, textTiles); got != want {
+	if got := line(t, m, text.English.Tiles); got != want {
 		t.Errorf("the row is %q, want %q", got, want)
 	}
 }
@@ -131,16 +132,16 @@ func TestFailedWrite(t *testing.T) {
 				block(t, dir)
 			}
 			m, _ := press(t, before, "right")
-			want := strings.Replace(text(before), textChinese, textASCII, 1) +
+			want := strings.Replace(shown(before), text.English.Chinese, text.English.ASCII, 1) +
 				"\n\n              Not saved. The change is lost when you quit."
-			if got := text(m); got != want {
+			if got := shown(m); got != want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
 			}
 			if w, h := lipgloss.Size(m.View().Content); w > 64 || h != 24 {
 				t.Errorf("the screen is %dx%d, want at most 64x24", w, h)
 			}
 			linesAbove := func(m Model) int {
-				above, _, _ := strings.Cut(plain(m), textSettings)
+				above, _, _ := strings.Cut(plain(m), text.English.Settings)
 				return strings.Count(above, "\n")
 			}
 			if got, want := linesAbove(m), linesAbove(before); got != want {
@@ -148,7 +149,7 @@ func TestFailedWrite(t *testing.T) {
 			}
 
 			m, _ = press(t, m, "esc")
-			if strings.Contains(text(m), textNotSaved) {
+			if strings.Contains(shown(m), text.English.NotSaved) {
 				t.Error("the note stays after the next key")
 			}
 			m, _ = press(t, m, "up enter enter")
@@ -163,12 +164,12 @@ func TestTheNoteGoesWhenAWriteWorksAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _ := press(t, newMenuWith(t, store.New(dir)), "down enter right right")
-	line(t, m, textNotSaved)
+	line(t, m, text.English.NotSaved)
 	if err := os.Remove(dir); err != nil {
 		t.Fatal(err)
 	}
 	m, _ = press(t, m, "right")
-	if strings.Contains(text(m), textNotSaved) {
+	if strings.Contains(shown(m), text.English.NotSaved) {
 		t.Error("the note is still there")
 	}
 	checkFile(t, filepath.Join(dir, "settings.json"), "{\n  \"tiles\": \"ascii\"\n}")

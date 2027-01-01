@@ -15,6 +15,7 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/play"
 	"github.com/benny123tw/mahjong-cli/internal/store"
+	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
 // randomTestSeed is what the menu gets when it asks for a random seed.
@@ -84,8 +85,8 @@ var ansiStyle = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 func plain(m Model) string { return ansiStyle.ReplaceAllString(m.View().Content, "") }
 
-// text returns the screen without the styles and the empty space around it.
-func text(m Model) string {
+// shown returns the screen without the styles and the empty space around it.
+func shown(m Model) string {
 	lines := strings.Split(plain(m), "\n")
 	for i := range lines {
 		lines[i] = strings.TrimRight(lines[i], " ")
@@ -97,13 +98,13 @@ func text(m Model) string {
 func line(t *testing.T, m Model, part string) string {
 	t.Helper()
 	var found []string
-	for l := range strings.SplitSeq(text(m), "\n") {
+	for l := range strings.SplitSeq(shown(m), "\n") {
 		if strings.Contains(l, part) {
 			found = append(found, strings.TrimSpace(l))
 		}
 	}
 	if len(found) != 1 {
-		t.Fatalf("%q is on %d lines, want 1:\n%s", part, len(found), text(m))
+		t.Fatalf("%q is on %d lines, want 1:\n%s", part, len(found), shown(m))
 	}
 	return found[0]
 }
@@ -123,7 +124,7 @@ func checkMatchTiles(
 	t.Helper()
 	s, ok := m.screen.(matchScreen)
 	if !ok {
-		t.Fatalf("no match is showing:\n%s", text(m))
+		t.Fatalf("no match is showing:\n%s", shown(m))
 	}
 	want, _ := play.NewWithMatch(tiles, game.NewMatchWithOptions(seed, rules)).
 		Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
@@ -212,7 +213,7 @@ func TestScreens(t *testing.T) {
               ↑/↓ Move   ←/→ Change   Esc Back`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got, want := text(screen.m), strings.TrimPrefix(screen.want, "\n"); got != want {
+			if got, want := shown(screen.m), strings.TrimPrefix(screen.want, "\n"); got != want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
 			}
 		})
@@ -306,7 +307,7 @@ func TestSeedInput(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m, _ := press(t, newMenu(t), "enter down")
 			m = typeText(t, m, tt.typed)
-			if got, want := line(t, m, textSeed), "▸ Seed         "+tt.row; got != want {
+			if got, want := line(t, m, text.English.Seed), "▸ Seed         "+tt.row; got != want {
 				t.Errorf("the row is %q, want %q", got, want)
 			}
 			m, cmd := press(t, m, "up enter")
@@ -323,11 +324,11 @@ func TestSeedInput(t *testing.T) {
 
 func TestBackspace(t *testing.T) {
 	m, _ := press(t, newMenu(t), "enter down - 1 2 backspace")
-	if got, want := line(t, m, textSeed), "▸ Seed         -1"; got != want {
+	if got, want := line(t, m, text.English.Seed), "▸ Seed         -1"; got != want {
 		t.Errorf("the row is %q, want %q", got, want)
 	}
 	m, _ = press(t, m, "up backspace down backspace backspace backspace")
-	if got, want := line(t, m, textSeed), "▸ Seed         random"; got != want {
+	if got, want := line(t, m, text.English.Seed), "▸ Seed         random"; got != want {
 		t.Errorf("the row is %q, want %q", got, want)
 	}
 }
@@ -346,14 +347,14 @@ func TestPasteASeed(t *testing.T) {
 		t.Run(pasted, func(t *testing.T) {
 			m, _ := press(t, newMenu(t), "enter down 1")
 			m = send(t, m, tea.PasteMsg{Content: pasted})
-			if got, want := line(t, m, textSeed), "▸ Seed         "+want; got != want {
+			if got, want := line(t, m, text.English.Seed), "▸ Seed         "+want; got != want {
 				t.Errorf("the row is %q, want %q", got, want)
 			}
 		})
 	}
 	m, _ := press(t, newMenu(t), "enter")
 	m = send(t, m, tea.PasteMsg{Content: "273"})
-	if got, want := line(t, m, textSeed), "Seed         random"; got != want {
+	if got, want := line(t, m, text.English.Seed), "Seed         random"; got != want {
 		t.Errorf("a paste on another row changes the seed row to %q", got)
 	}
 }

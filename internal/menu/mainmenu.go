@@ -27,21 +27,22 @@ func openMainMenu(m Model) mainMenu {
 }
 
 func (s mainMenu) rows(m Model) []row {
-	saved := row{label: textContinue, off: true}
+	t := m.texts()
+	saved := row{label: t.Continue, off: true}
 	switch {
 	case m.unusable:
-		saved.value = textCannotRead
+		saved.value = t.CannotRead
 	case m.saved != play.SavedMatch{}:
 		saved.off = false
 		saved.value = fmt.Sprintf(
-			textSavedMatch, m.saved.HandLabel(), m.saved.Honba, m.saved.Points(),
+			t.SavedMatch, t.Hands[m.saved.HandIndex], m.saved.Honba, m.saved.Points(),
 		)
 	}
 	return []row{
 		mainContinue: saved,
-		mainNewGame:  {label: textNewGame},
-		mainSettings: {label: textSettings},
-		mainQuit:     {label: textQuit},
+		mainNewGame:  {label: t.NewGame},
+		mainSettings: {label: t.Settings},
+		mainQuit:     {label: t.Quit},
 	}
 }
 
@@ -71,6 +72,7 @@ func (s mainMenu) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (s mainMenu) view(m Model) string {
-	title := lipgloss.PlaceHorizontal(lipgloss.Width(textMainKeys), lipgloss.Center, textTitle)
-	return m.page(title, s.rows(m), s.cursor, textMainKeys)
+	t := m.texts()
+	title := lipgloss.PlaceHorizontal(lipgloss.Width(t.MainKeys), lipgloss.Center, t.Title)
+	return m.page(title, s.rows(m), s.cursor, t.MainKeys)
 }

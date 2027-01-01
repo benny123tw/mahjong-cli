@@ -15,6 +15,7 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/play"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 	"github.com/benny123tw/mahjong-cli/internal/store"
+	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
 const (
@@ -108,7 +109,7 @@ func decide(t *testing.T, m Model) (Model, tea.Cmd) {
 		m, cmd = press(t, m, "space")
 	}
 	if m.saved == before {
-		t.Fatalf("there is no decision:\n%s", text(m))
+		t.Fatalf("there is no decision:\n%s", shown(m))
 	}
 	return m, cmd
 }
@@ -117,7 +118,7 @@ func leave(t *testing.T, m Model) Model {
 	t.Helper()
 	m, cmd := press(t, m, "q")
 	if cmd == nil {
-		t.Fatalf("q does not leave the match:\n%s", text(m))
+		t.Fatalf("q does not leave the match:\n%s", shown(m))
 	}
 	return send(t, m, cmd())
 }
@@ -189,7 +190,7 @@ func TestContinueShowsTheSamePosition(t *testing.T) {
 					t.Fatalf("the bots move: %v", moved)
 				}
 				if m.View().Content != want.View().Content {
-					t.Errorf("got:\n%s\nwant:\n%s", text(m), text(want))
+					t.Errorf("got:\n%s\nwant:\n%s", shown(m), shown(want))
 				}
 				if m.Seed() != 273 {
 					t.Errorf("Seed() = %d, want 273", m.Seed())
@@ -244,7 +245,7 @@ func TestTheNextHandIsSavedAtItsStart(t *testing.T) {
 		t.Errorf("%q is selected", got)
 	}
 	m, _ = press(t, m, "enter")
-	if got, want := text(m), text(next); got != want {
+	if got, want := shown(m), shown(next); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
@@ -263,7 +264,7 @@ func TestAFinishedMatchHasNoSave(t *testing.T) {
 	for name, m := range map[string]Model{
 		"same program": leave(t, m), "restart": newMenuWith(t, store.New(dir)),
 	} {
-		if got, want := text(m), text(newMenu(t)); got != want {
+		if got, want := shown(m), shown(newMenu(t)); got != want {
 			t.Errorf("%s:\n%s\nwant the menu without a save:\n%s", name, got, want)
 		}
 		m, _ = press(t, m, "enter enter")
@@ -297,7 +298,7 @@ func TestTheQuestionBeforeANewMatch(t *testing.T) {
 				seed:  "5",
 				rules: game.MatchOptions{Akadora: true, EastOnly: true},
 			}
-			if got, want := text(m), text(want); got != want {
+			if got, want := shown(m), shown(want); got != want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
 			}
 			checkFile(t, path, saved)
@@ -311,7 +312,7 @@ func TestTheQuestionBeforeANewMatch(t *testing.T) {
 	t.Run("seed that is not valid", func(t *testing.T) {
 		m, _ := press(t, menuWithSave(t, newSave(unchanged)), "down enter down - up enter")
 		if _, ok := m.screen.(newGame); !ok {
-			t.Errorf("start works:\n%s", text(m))
+			t.Errorf("start works:\n%s", shown(m))
 		}
 	})
 }
@@ -342,7 +343,11 @@ func TestAnUnusableSaveStaysUntilANewMatch(t *testing.T) {
 			if err := os.Chmod(path, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if got, want := line(t, m, textContinue), "Continue     cannot be read"; got != want {
+			if got, want := line(
+				t,
+				m,
+				text.English.Continue,
+			), "Continue     cannot be read"; got != want {
 				t.Errorf("the row is %q, want %q", got, want)
 			}
 			m, _ = press(t, m, "up")
@@ -351,7 +356,7 @@ func TestAnUnusableSaveStaysUntilANewMatch(t *testing.T) {
 			}
 
 			m, _ = press(t, m, "down enter right right esc up enter enter")
-			line(t, m, textReplace)
+			line(t, m, text.English.Replace)
 			m, _ = press(t, m, "enter")
 			checkFile(t, path, content)
 
@@ -408,7 +413,7 @@ func TestTheMatchGoesOnWhenItCannotBeSaved(t *testing.T) {
               ↑/↓ Move   Enter Select   Q Quit
 
               Not saved. Your progress is lost when you quit.`
-			if got, want := text(m), strings.TrimPrefix(want, "\n"); got != want {
+			if got, want := shown(m), strings.TrimPrefix(want, "\n"); got != want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
 			}
 			if w, h := lipgloss.Size(m.View().Content); w > 64 || h != 24 {
@@ -416,7 +421,7 @@ func TestTheMatchGoesOnWhenItCannotBeSaved(t *testing.T) {
 			}
 			saved := m.saved
 			m, _ = press(t, m, "down enter enter")
-			line(t, m, textReplace)
+			line(t, m, text.English.Replace)
 			m, _ = press(t, m, "esc esc")
 			if got := line(t, m, "▸"); got != "▸ New game" {
 				t.Errorf("after esc, %q is selected", got)
@@ -450,8 +455,8 @@ func TestAFailedWriteIsTriedAgain(t *testing.T) {
 			unblock(t, dir)
 			m = send(t, m, tt.msg)
 			checkSaved(t, m, filepath.Join(dir, "match.json"))
-			if m.SaveError() != nil || strings.Contains(text(m), textMatchNotSaved) {
-				t.Errorf("SaveError() = %v on the screen\n%s", m.SaveError(), text(m))
+			if m.SaveError() != nil || strings.Contains(shown(m), text.English.MatchNotSaved) {
+				t.Errorf("SaveError() = %v on the screen\n%s", m.SaveError(), shown(m))
 			}
 		})
 	}
@@ -467,7 +472,7 @@ func TestAFinishedMatchThatCannotBeDeleted(t *testing.T) {
 	}
 	m, _ = press(t, m, "t x")
 	m = leave(t, m)
-	line(t, m, textMatchNotSaved)
+	line(t, m, text.English.MatchNotSaved)
 	if got := line(t, m, "▸"); got != "▸ New game" {
 		t.Errorf("%q is selected", got)
 	}
@@ -489,11 +494,11 @@ func TestContinueAtTheStartOfTheHand(t *testing.T) {
 	if m.saved.Decisions != "" {
 		t.Errorf("the match has the decisions %q", m.saved.Decisions)
 	}
-	if m, _ = press(t, m, "left"); strings.Contains(text(m), goneBack) {
+	if m, _ = press(t, m, "left"); strings.Contains(shown(m), goneBack) {
 		t.Error("the message stays after the next key")
 	}
 	m, _ = press(t, newMenuWith(t, store.New(dir)), "enter")
-	if strings.Contains(text(m), goneBack) {
+	if strings.Contains(shown(m), goneBack) {
 		t.Error("the message comes again after a restart")
 	}
 }
@@ -507,6 +512,6 @@ func TestContinueUsesTheTilesOfTheSettings(t *testing.T) {
 	}
 	want, _ := table.Update(tea.WindowSizeMsg{Width: 64, Height: 24})
 	if got := m.screen.(matchScreen).table; !reflect.DeepEqual(got, want) {
-		t.Errorf("got:\n%s\nwant:\n%s", text(m), want.View().Content)
+		t.Errorf("got:\n%s\nwant:\n%s", shown(m), want.View().Content)
 	}
 }

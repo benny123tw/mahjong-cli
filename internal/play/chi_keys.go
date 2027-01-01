@@ -16,7 +16,7 @@ func (m Model) handleChi() Model {
 	options := m.game.LegalClaims(HumanSeat).Chi
 	switch len(options) {
 	case 0:
-		m.ackText = "chi: illegal"
+		m.ackText = m.texts().NoChi
 		return m
 	case 1:
 		return m.claimChi(options[0])
@@ -55,7 +55,7 @@ func (m Model) handleChiMenuKey(key string, options [][2]uint8) Model {
 // chis fit in the 64 columns of the smallest terminal.
 func (m Model) renderChiMenu(options [][2]uint8) string {
 	held := m.Hand()
-	parts := []string{"Chi:"}
+	parts := []string{m.texts().ChooseChi}
 	for i, option := range options {
 		var pair [2]string
 		for j, id := range option {
@@ -65,6 +65,6 @@ func (m Model) renderChiMenu(options [][2]uint8) string {
 		}
 		parts = append(parts, fmt.Sprintf("[%d] %s%s", i+1, pair[0], pair[1]))
 	}
-	parts = append(parts, "[Space] Back")
+	parts = append(parts, m.texts().ChooseChiBack)
 	return strings.Join(parts, "  ")
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/riichi/score"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/yaku"
+	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
 type screenSize struct {
@@ -395,7 +396,7 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 				)
 				screen := wantFit(t, updated.(Model).renderEndPanel(), size)
 
-				wantShown(t, screen, endPanelFooter, 1)
+				wantShown(t, screen, text.English.AnyKey, 1)
 				m = updated.(Model)
 				for s := range game.Seat(4) {
 					wantShown(t, screen, m.windName(s), 2) // the hand and the points
@@ -406,7 +407,7 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 					)
 					wantShown(t, screen, points, 1)
 				}
-				wantShown(t, screen, humanMark, 2)
+				wantShown(t, screen, text.English.You, 2)
 				for x, n := range countTiles(concealed[3*len(melds):]) {
 					n *= 4
 					if x == win && kind != "ryuukyoku" {

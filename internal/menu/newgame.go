@@ -9,6 +9,7 @@ import (
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/play"
+	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
 const (
@@ -29,26 +30,26 @@ func openNewGame() newGame {
 	return newGame{rules: game.MatchOptions{Akadora: true}}
 }
 
-func (s newGame) rows() []row {
+func (s newGame) rows(t *text.Texts) []row {
 	seed := s.seed
 	if seed == "" {
-		seed = textRandom
+		seed = t.Random
 	}
 	if _, err := s.seedNumber(); err != nil {
-		seed += "  " + textNotValid
+		seed += "  " + t.NotValid
 	}
-	length, redFives := textHanchan, textOn
+	length, redFives := t.Hanchan, t.On
 	if s.rules.EastOnly {
-		length = textEastOnly
+		length = t.EastOnly
 	}
 	if !s.rules.Akadora {
-		redFives = textOff
+		redFives = t.Off
 	}
 	return []row{
-		newGameStart:    {label: textStart},
-		newGameSeed:     {label: textSeed, value: seed},
-		newGameLength:   {label: textLength, value: choice(length)},
-		newGameRedFives: {label: textRedFives, value: choice(redFives)},
+		newGameStart:    {label: t.Start},
+		newGameSeed:     {label: t.Seed, value: seed},
+		newGameLength:   {label: t.Length, value: choice(length)},
+		newGameRedFives: {label: t.RedFives, value: choice(redFives)},
 	}
 }
 
@@ -58,7 +59,7 @@ func (s newGame) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 		s = s.typeSeed(strings.TrimSpace(msg.Content))
 	case tea.KeyPressMsg:
 		key := msg.String()
-		s.cursor = moveCursor(s.rows(), s.cursor, key)
+		s.cursor = moveCursor(s.rows(m.texts()), s.cursor, key)
 		switch key {
 		case "esc":
 			return mainMenu{cursor: mainNewGame}, nil
@@ -101,13 +102,13 @@ func (s newGame) change() newGame {
 // becoming another seed.
 var seedPattern = regexp.MustCompile(`^(-?)0*([0-9]{0,20})$`)
 
-// typeSeed adds the text to the seed. It ignores a text that does not lead to a
-// number as a whole, because the digits alone would be another seed.
-func (s newGame) typeSeed(text string) newGame {
+// typeSeed adds the input to the seed. It ignores an input that does not lead to
+// a number as a whole, because the digits alone would be another seed.
+func (s newGame) typeSeed(input string) newGame {
 	if s.cursor != newGameSeed {
 		return s
 	}
-	if parts := seedPattern.FindStringSubmatch(s.seed + text); parts != nil {
+	if parts := seedPattern.FindStringSubmatch(s.seed + input); parts != nil {
 		s.seed = parts[1] + parts[2]
 	}
 	return s
@@ -132,9 +133,9 @@ func (s newGame) start(m *Model) (screen, tea.Cmd) {
 }
 
 func (s newGame) view(m Model) string {
-	keys := textNewGameKeys
+	keys := m.texts().NewGameKeys
 	if s.cursor == newGameSeed {
-		keys = textSeedKeys
+		keys = m.texts().SeedKeys
 	}
-	return m.page(indent+textNewGame, s.rows(), s.cursor, keys)
+	return m.page(indent+m.texts().NewGame, s.rows(m.texts()), s.cursor, keys)
 }

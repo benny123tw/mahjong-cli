@@ -43,7 +43,7 @@ func (m *Model) showMatch(p play.Model, seed int64) (screen, tea.Cmd) {
 func (s matchScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	if _, ok := msg.(play.LeaveMsg); ok {
 		if m.SaveError() != nil {
-			m.note = textMatchNotSaved
+			m.note = m.texts().MatchNotSaved
 		}
 		return openMainMenu(*m), nil
 	}
@@ -87,7 +87,7 @@ func (m *Model) saveMatch(saved play.SavedMatch) {
 	} else {
 		*m.saveErr = m.files.SaveMatch(saved)
 	}
-	if m.SaveError() == nil && m.note == textMatchNotSaved {
+	if m.SaveError() == nil && m.note == m.texts().MatchNotSaved {
 		m.note = "" // no longer true
 	}
 }

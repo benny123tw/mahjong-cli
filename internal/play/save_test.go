@@ -55,7 +55,7 @@ func saveAndRestore(t *testing.T, m Model) (Model, SavedMatch) {
 	}
 	if m.pendingTransition == nil &&
 		(loaded.Points() != m.match.Scores()[HumanSeat] || loaded.Honba != m.match.Honba() ||
-			loaded.HandLabel() != m.match.HandLabel()) {
+			loaded.HandIndex != m.match.HandIndex()) {
 		t.Fatalf("the save describes another match than\n%s\n%s", position(m), data)
 	}
 	restored, exact, err := Restore(HanziRenderer{}, loaded)
@@ -241,7 +241,7 @@ func TestSaveOnTheEndPanelContinuesWithTheNextHand(t *testing.T) {
 		t.Fatal("the end-of-hand panel is not showing")
 	}
 	restored, saved := saveAndRestore(t, m)
-	if saved.HandLabel() != "East 2" || saved.Honba != 1 || saved.Points() != 28000 {
+	if saved.HandIndex != 1 || saved.Honba != 1 || saved.Points() != 28000 {
 		t.Errorf("the save is %+v, want East 2 with 1 honba and 28000 points", saved)
 	}
 	// The human is the dealer now. The restore draws the first tile, like the key

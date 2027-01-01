@@ -70,9 +70,6 @@ type HandStart struct {
 	RiichiSticks int           `json:"riichi_sticks"`
 }
 
-// HandLabel returns the human-readable hand name ("East 1" .. "South 4").
-func (h HandStart) HandLabel() string { return handLabel(h.HandIndex) }
-
 // possible reports whether the engine can play a hand with these values. They can
 // come from a file that was damaged or edited. This is no protection against a
 // player who gives themselves more points.
@@ -229,18 +226,6 @@ func (m *Match) IsFinished() bool { return m.outcome != nil }
 
 // FinalOutcome returns the match terminator, or nil while the match is live.
 func (m *Match) FinalOutcome() *MatchOutcome { return m.outcome }
-
-// HandLabel returns the human-readable hand name ("East 1" .. "South 4").
-func (m *Match) HandLabel() string { return handLabel(m.handIndex) }
-
-func handLabel(index int) string {
-	round := "East"
-	if index >= 4 {
-		round = "South"
-	}
-	hand := (index % 4) + 1
-	return round + " " + string(rune('0'+hand))
-}
 
 // SetTestScore overrides a seat's score directly. Test-only — used by
 // match_test.go fixtures that need a near-tobi score without driving a

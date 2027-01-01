@@ -9,7 +9,6 @@
 //   - replace.go  — the question before a new match replaces the save
 //   - match.go    — the play screen, hosted by the menu, and its save
 //   - page.go     — drawing and moving, shared by the screens with rows
-//   - text.go     — all texts
 package menu
 
 import (
@@ -17,6 +16,7 @@ import (
 
 	"github.com/benny123tw/mahjong-cli/internal/play"
 	"github.com/benny123tw/mahjong-cli/internal/store"
+	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
 // screen is what the menu shows at one time. Its update returns the screen that
@@ -80,6 +80,9 @@ func (m Model) Seed() int64 { return *m.seed }
 // the file is up to date.
 func (m Model) SaveError() error { return *m.saveErr }
 
+// texts returns all texts of the menu.
+func (m Model) texts() *text.Texts { return &text.English }
+
 func (m Model) Init() tea.Cmd { return nil }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -107,10 +110,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // hidden reports whether the notice for a small terminal covers the screen. The
 // player must not change what they cannot see.
-func (m Model) hidden() bool { return play.SizeNotice(m.width, m.height) != "" }
+func (m Model) hidden() bool { return play.SizeNotice(m.texts(), m.width, m.height) != "" }
 
 func (m Model) View() tea.View {
-	content := play.SizeNotice(m.width, m.height)
+	content := play.SizeNotice(m.texts(), m.width, m.height)
 	if content == "" {
 		content = m.screen.view(m)
 	}
