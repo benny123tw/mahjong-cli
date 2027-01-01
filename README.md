@@ -104,10 +104,14 @@ five is red and underlined. The terminal needs at least 64 columns and 24 rows.
 | `?`       | Peek — toggle the waits, or the shanten when the hand is not tenpai               |
 | `Y`       | Yaku — open or close the guide to the yaku                                        |
 | `Q`       | Quit, or go back to the main menu                                                 |
+| `Enter`   | Continue after the end of a hand                                                  |
 
 The drawn tile is rendered with a one-tile gap separating it from the
 sorted main hand; the cursor automatically jumps to it after each draw
 so a single `D` press tsumogiri-discards.
+
+The result of a hand stays on the screen until you press `Enter`. `Y` and `Q` work
+there too. All other keys do nothing, so that a key for the table cannot skip it.
 
 The guide has the value and the rule of every yaku, and an example hand when the
 yaku depends on the tiles. `←` / `→` choose a value, `↑` / `↓` choose a yaku, and `Y`

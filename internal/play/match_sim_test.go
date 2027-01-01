@@ -55,7 +55,7 @@ func playMatch(t *testing.T, gm *game.Match, keys []string, check func(Model)) {
 	schedule(m.Init())
 	for range 20000 {
 		if m.pendingTransition != nil {
-			press("x")
+			press("enter")
 			continue
 		}
 		if m.match.IsFinished() {

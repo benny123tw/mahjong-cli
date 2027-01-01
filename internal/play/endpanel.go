@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
@@ -14,6 +15,28 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 	"github.com/benny123tw/mahjong-cli/internal/text"
 )
+
+// handleEndPanelKey takes every key while the panel is showing. The panel can come up
+// while the player presses a key for the table, such as L to move the cursor, so only
+// the keys that it shows do something.
+func (m Model) handleEndPanelKey(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "enter":
+		m.pendingTransition = nil
+		if m.match.IsFinished() {
+			return m, nil
+		}
+		m.game = m.match.CurrentGame()
+		m.ackText = ""
+		m.peekVisible = false
+		return m.settle().startBotTicks()
+	case "y":
+		m.guide.open = true
+	case "q":
+		return m, leave
+	}
+	return m, nil
+}
 
 // renderEndPanel renders the end-of-hand reveal panel for each outcome: ron,
 // tsumo, and ryuukyoku. Returns "" when the hand is not over, or when there is no
@@ -95,7 +118,7 @@ func (m Model) stackPanel(header string, hands []string, result string) string {
 		hands[i] = lipgloss.PlaceHorizontal(lipgloss.Width(block), lipgloss.Left, hand)
 	}
 	parts := append([]string{statusStyle.Render(header)}, hands...)
-	return m.stack(append(parts, result, liveKeyStyle.Render(m.texts().AnyKey))...)
+	return m.stack(append(parts, result, m.renderKeys(m.endPanelKeys(), "   "))...)
 }
 
 func tenpaiSet(seats []game.Seat) [4]bool {

@@ -23,12 +23,17 @@ func TestLeavingAMatch(t *testing.T) {
 	finished, _ := newTable(t)
 	finished.match.SetTestScore(game.SeatEast, -100)
 	finished.game.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRyuukyoku{}})
-	finished = pressKey(t, finished.settle(), "x")
+	finished = pressKey(t, finished.settle(), "enter")
 	if !finished.match.IsFinished() || finished.pendingTransition != nil {
 		t.Fatal("the final standings are not showing")
 	}
 
-	for name, m := range map[string]Model{"playing": playing, "standings": finished} {
+	panel, _ := newTable(t)
+	panel = endHand(t, panel, game.OutcomeRyuukyoku{})
+
+	for name, m := range map[string]Model{
+		"playing": playing, "end of a hand": panel, "standings": finished,
+	} {
 		t.Run(name, func(t *testing.T) {
 			msg := leaveKey(t, m, tea.KeyPressMsg{Code: 'q', Text: "q"})
 			if _, ok := msg.(LeaveMsg); !ok {
@@ -46,18 +51,6 @@ func TestLeavingAMatch(t *testing.T) {
 				t.Errorf("ctrl+c sends %T, want tea.QuitMsg", msg)
 			}
 		})
-	}
-}
-
-func TestQOnTheEndPanelGoesOnToTheNextHand(t *testing.T) {
-	m, g := newTable(t)
-	g.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRyuukyoku{}})
-	m = m.settle()
-	if m.pendingTransition == nil {
-		t.Fatal("the end-of-hand panel is not showing")
-	}
-	if m = pressKey(t, m, "q"); m.pendingTransition != nil || m.game == g {
-		t.Error("q on the panel did not start the next hand")
 	}
 }
 

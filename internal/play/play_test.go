@@ -941,7 +941,7 @@ func TestEndOfHandAckPanelOnRoundOver(t *testing.T) {
 	}
 }
 
-func TestKeypressOnAckAdvancesToNextHand(t *testing.T) {
+func TestEnterOnAckAdvancesToNextHand(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
 	cur.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRon{
@@ -958,12 +958,12 @@ func TestKeypressOnAckAdvancesToNextHand(t *testing.T) {
 	if mu1.pendingTransition == nil {
 		t.Fatalf("first tick did not set pendingTransition")
 	}
-	// Second Update with a keypress clears the pending transition.
-	model2, _ := mu1.Update(tea.KeyPressMsg{Code: ' '})
+	// Second Update with the Enter key clears the pending transition.
+	model2, _ := mu1.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	mu2 := model2.(Model)
 
 	if mu2.pendingTransition != nil {
-		t.Errorf("pendingTransition not cleared after keypress")
+		t.Errorf("pendingTransition not cleared after enter")
 	}
 	if mu2.GameState() == nil {
 		t.Errorf("GameState() is nil after advance; expected the new hand's state")
@@ -1044,7 +1044,7 @@ func TestStandingsNameTheKindOfMatch(t *testing.T) {
 				Winner: game.SeatWest, Loser: gm.Dealer(), Tile: tile.Tile{ID: tile.P5},
 				Result: &calc.Result{Award: score.Compute(1, 30, false, false, false)},
 			})
-			screen := plain(pressKey(t, m, "x").View().Content)
+			screen := plain(pressKey(t, m, "enter").View().Content)
 			wantShown(t, screen, tc.header, 1)
 			wantShown(t, screen, tc.want, 1)
 			if t.Failed() {
@@ -1524,7 +1524,7 @@ func TestEndPanelRonRevealsHandsAndYakuBreakdown(t *testing.T) {
 	}
 
 	// Footer.
-	if !strings.Contains(view, "[Any key — Continue]") {
+	if !strings.Contains(plain(view), endPanelFooter) {
 		t.Errorf("end panel missing footer terminator. View:\n%s", view)
 	}
 
@@ -1625,8 +1625,8 @@ func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
 }
 
 // TestEndPanelFooterReplacesActionFooter asserts the panel-active footer is
-// "[Any key — Continue]" and that the normal action-footer keys ("Move",
-// "Discard", "Riichi", etc.) are absent.
+// endPanelFooter and that the normal action-footer keys ("Move", "Discard",
+// "Riichi", etc.) are absent.
 func TestEndPanelFooterReplacesActionFooter(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
@@ -1638,7 +1638,7 @@ func TestEndPanelFooterReplacesActionFooter(t *testing.T) {
 	mu := updated.(Model)
 	view := mu.View().Content
 
-	if !strings.Contains(view, "[Any key — Continue]") {
+	if !strings.Contains(plain(view), endPanelFooter) {
 		t.Errorf("end panel missing terminator footer. View:\n%s", view)
 	}
 	for _, banned := range []string{"Move", "Discard", "Riichi", "Tsumo"} {
@@ -1744,7 +1744,7 @@ func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 					c.wantDeltas, view,
 				)
 			}
-			if !strings.Contains(view, "[Any key — Continue]") {
+			if !strings.Contains(plain(view), endPanelFooter) {
 				t.Errorf("missing footer terminator. View:\n%s", view)
 			}
 		})
@@ -1811,7 +1811,7 @@ func TestEndPanelTsumoRevealsHandsAndYakuBreakdown(t *testing.T) {
 		!strings.Contains(view, "Base 480") {
 		t.Errorf("end panel missing totals line. View:\n%s", view)
 	}
-	if !strings.Contains(view, "[Any key — Continue]") {
+	if !strings.Contains(plain(view), endPanelFooter) {
 		t.Errorf("end panel missing footer terminator. View:\n%s", view)
 	}
 }

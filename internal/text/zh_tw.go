@@ -153,7 +153,8 @@ var TraditionalChinese = Texts{
 	UraDora:   "裏寶牌: %s",
 	Totals:    "%d 翻 · %d 符 · 基本點 %d",
 	Yakuman:   "役滿 · 基本點 %d",
-	AnyKey:    "[按任意鍵繼續]",
+
+	KeyContinue: "繼續",
 
 	HanchanOver:    "半莊結束",
 	EastOnlyOver:   "東風戰結束",

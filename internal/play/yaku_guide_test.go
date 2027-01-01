@@ -322,6 +322,9 @@ func guideStates(t *testing.T) map[string]Model {
 	m, g = newTable(t)
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatWest})
 	states["turn of a bot"] = m.settle()
+
+	m, _ = newTable(t)
+	states["end of the hand"] = endHand(t, m, game.OutcomeRyuukyoku{})
 	return states
 }
 
@@ -347,6 +350,9 @@ func TestGuideChangesNothingInTheGame(t *testing.T) {
 				}
 				if m = pressKey(t, m, closeKey); m.View().Content != view {
 					t.Errorf("the screen is not the same as before:\n%s", m.View().Content)
+				}
+				if (m.pendingTransition == nil) != (name != "end of the hand") {
+					t.Error("the guide skips the result of the hand")
 				}
 				if fingerprint(m) != before || m.saved != saved {
 					t.Errorf("the game went from %s to %s", before, fingerprint(m))
@@ -404,19 +410,12 @@ func TestBotsWaitForTheGuide(t *testing.T) {
 	}
 }
 
-func TestGuideOnlyOpensDuringAHand(t *testing.T) {
-	t.Run("end of the hand", func(t *testing.T) {
-		m, g := newTable(t)
-		g.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRyuukyoku{}})
-		if m = pressKey(t, m.settle(), "y"); m.guide.open || m.game == g {
-			t.Errorf("y on the panel: open = %v, next hand = %v", m.guide.open, m.game != g)
-		}
-	})
+func TestGuideDoesNotOpenEverywhere(t *testing.T) {
 	t.Run("standings", func(t *testing.T) {
 		m, g := newTable(t)
 		m.match.SetTestScore(game.SeatEast, -100)
 		g.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRyuukyoku{}})
-		m = pressKey(t, m.settle(), "x")
+		m = pressKey(t, m.settle(), "enter")
 		if !m.match.IsFinished() {
 			t.Fatal("the match goes on")
 		}

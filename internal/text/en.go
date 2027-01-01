@@ -150,7 +150,8 @@ var English = Texts{
 	UraDora:   "Ura-dora: %s",
 	Totals:    "Han %d · Fu %d · Base %d",
 	Yakuman:   "Yakuman · Base %d",
-	AnyKey:    "[Any key — Continue]",
+
+	KeyContinue: "Continue",
 
 	HanchanOver:    "Hanchan complete",
 	EastOnlyOver:   "East-only match complete",

@@ -85,8 +85,8 @@ type Model struct {
 
 	// pendingTransition holds the just-applied AdvanceFromOutcome result
 	// when the player is reviewing the end-of-hand summary. While non-nil,
-	// View renders an ack panel in place of the normal play layout, and
-	// Update treats any keypress as "advance to next hand".
+	// View renders an ack panel in place of the normal play layout, and the
+	// Enter key goes on to the next hand. See handleEndPanelKey.
 	pendingTransition *game.TransitionResult
 
 	// saved is the match as Saved returns it. The zero value means that there is
@@ -98,7 +98,7 @@ type Model struct {
 	choosingChi bool
 
 	// guide is the window that explains the yaku. The Y key opens it in place of the
-	// table.
+	// table or the end-of-hand panel.
 	guide guide
 
 	// ackText is the feedback on the last key press, shown in the footer.
@@ -232,14 +232,7 @@ func (m Model) handleKeyPress(key string) (tea.Model, tea.Cmd) {
 		return m.handleGuideKey(key)
 	}
 	if m.pendingTransition != nil {
-		m.pendingTransition = nil
-		if m.match.IsFinished() {
-			return m, nil
-		}
-		m.game = m.match.CurrentGame()
-		m.ackText = ""
-		m.peekVisible = false
-		return m.settle().startBotTicks()
+		return m.handleEndPanelKey(key)
 	}
 	if key == "q" {
 		return m, leave
@@ -712,12 +705,12 @@ func (m Model) View() tea.View {
 
 	var body string
 	switch {
+	case m.guide.open:
+		body = m.renderGuide()
 	case m.pendingTransition != nil:
 		body = m.renderEndPanel()
 	case m.match != nil && m.match.IsFinished():
 		body = m.renderStandings()
-	case m.guide.open:
-		body = m.renderGuide()
 	default:
 		body = m.renderLayout()
 	}

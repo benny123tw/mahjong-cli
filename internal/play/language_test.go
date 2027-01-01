@@ -87,7 +87,7 @@ var englishWord = regexp.MustCompile(`[A-Za-z]{2,}`)
 func wantNoEnglish(t *testing.T, screen string) {
 	t.Helper()
 	for _, word := range englishWord.FindAllString(screen, -1) {
-		if word != "Space" {
+		if word != "Space" && word != "Enter" {
 			t.Fatalf("%q is on the screen:\n%s", word, screen)
 		}
 	}
@@ -138,7 +138,7 @@ func TestChineseStandingsShowNoEnglish(t *testing.T) {
 			m = endHand(t, m, game.OutcomeRyuukyoku{
 				TenpaiPlayers: []game.Seat{game.SeatEast, HumanSeat},
 			})
-			screen := plain(resize(pressKey(t, m, "x"), 64, 24).View().Content)
+			screen := plain(resize(pressKey(t, m, "enter"), 64, 24).View().Content)
 			wantNoEnglish(t, screen)
 			wantShown(t, screen, want, 1)
 			wantShown(t, screen, chinese.QuitStandings, 1)
