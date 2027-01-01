@@ -1,5 +1,10 @@
 version: 2
 
+# The changelog starts at the previous tag, and spectra-final is not a release.
+git:
+  ignore_tags:
+    - spectra-final
+
 before:
   hooks:
     - go mod tidy
