@@ -176,7 +176,7 @@ var English = Texts{
 		"Rinshan kaihou":       "Win on the extra tile that you draw after your own kan.",
 		"Chankan":              "Win on the tile that another player adds to a pon to make it a kan.",
 
-		"Double riichi":   "Declare riichi with your first discard, before anyone calls a tile. It replaces riichi.",
+		"Double riichi":   "Declare riichi with your first discard, before anyone calls a tile or declares a kan. It replaces riichi.",
 		"Chiitoitsu":      "Seven different pairs. Four equal tiles are not two pairs.",
 		"Toitoi":          "Four triplets or kans, and a pair.",
 		"Sanankou":        "Three concealed triplets or kans. A triplet that you complete with a ron is not concealed.",

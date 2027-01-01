@@ -112,6 +112,22 @@ func TestGuideAgreesWithTheEngine(t *testing.T) {
 	}
 }
 
+// TestGuideExamplesExistWithRedFives counts the tiles of the examples, which have no
+// red fives. By default, one five of each suit is red.
+func TestGuideExamplesExistWithRedFives(t *testing.T) {
+	for _, e := range guideEntries {
+		for x, n := range countTiles(slices.Concat(e.example...)) {
+			available := 4
+			if isFive(x) {
+				available = 3
+			}
+			if n > available {
+				t.Errorf("%s has %d %s, the wall has %d", e.name, n, x, available)
+			}
+		}
+	}
+}
+
 // hanOf returns the different han that the engine gives the yaku in the hand, for
 // each winning tile, by tsumo and by ron. The group with the index called comes from
 // another seat, and -1 is a closed hand.

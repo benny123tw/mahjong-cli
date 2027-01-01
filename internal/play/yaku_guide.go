@@ -71,7 +71,7 @@ var guideEntries = []guideEntry{
 
 	{"Kokushi musou", yakumanHan, 0, groups("19m 19p 19s 12345677z")},
 	{"Suuankou", yakumanHan, 0, groups("222m 444p 777p 333s 88s")},
-	{"Suukantsu", yakumanHan, yakumanHan, groups("2222m 5555m 3333p 7777s 99s")},
+	{"Suukantsu", yakumanHan, yakumanHan, groups("2222m 6666m 3333p 7777s 99s")},
 	{"Daisangen", yakumanHan, yakumanHan, groups("555z 666z 777z 345p 22m")},
 	{"Shousuushii", yakumanHan, yakumanHan, groups("111z 222z 333z 678s 44z")},
 	{"Daisuushii", yakumanHan, yakumanHan, groups("111z 222z 333z 444z 55m")},
