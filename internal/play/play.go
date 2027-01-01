@@ -665,7 +665,7 @@ func (m Model) View() tea.View {
 	var body string
 	switch {
 	case m.pendingTransition != nil:
-		body = m.renderTransitionAck()
+		body = m.renderEndPanel()
 	case m.match != nil && m.match.IsFinished():
 		body = m.renderStandings()
 	default:
@@ -704,41 +704,6 @@ func (m Model) scoreSuffix(s game.Seat) string {
 		return ""
 	}
 	return fmt.Sprintf(" · %d", m.match.Scores()[s])
-}
-
-// renderTransitionAck draws the end-of-hand reveal panel. For supported
-// outcome variants (ron, tsumo, ryuukyoku) it delegates to the enriched
-// `renderEndPanel` (four-row reveal + yaku/han/fu/deltas for wins;
-// four-row reveal + tenpai/noten labels + deltas for ryuukyoku). For
-// unsupported variants it falls back to the minimal outcome-line +
-// deltas + renchan-or-next-hand summary.
-func (m Model) renderTransitionAck() string {
-	tr := m.pendingTransition
-	if tr == nil {
-		return ""
-	}
-	if rich := m.renderEndPanel(); rich != "" {
-		return rich
-	}
-	header := "Hand complete"
-	if m.game != nil {
-		if st, ok := m.game.State().(game.StateRoundOver); ok {
-			header = m.describeOutcome(st.Outcome)
-		}
-	}
-	rows := []string{
-		statusStyle.Render(header),
-		"",
-		labelStyle.Render(m.deltasRow(tr.Deltas, tr.NewTotals)),
-		"",
-	}
-	if tr.Renchan {
-		rows = append(rows, labelStyle.Render(fmt.Sprintf("Renchan — Honba %d", tr.NewHonba)))
-	} else if tr.MatchOutcome == nil {
-		rows = append(rows, labelStyle.Render(fmt.Sprintf("Next hand: index %d", tr.NewHandIndex)))
-	}
-	rows = append(rows, "", liveKeyStyle.Render(endPanelFooter))
-	return strings.Join(rows, "\n")
 }
 
 // renderStandings draws the end-of-match standings: the kind of match, four
@@ -784,35 +749,6 @@ func (m Model) renderStandings() string {
 	}
 	out = append(out, "", liveKeyStyle.Render("[q] Quit"))
 	return strings.Join(out, "\n")
-}
-
-func (m Model) describeOutcome(o game.Outcome) string {
-	switch v := o.(type) {
-	case game.OutcomeRon:
-		amount := 0
-		if v.Result != nil {
-			amount = v.Result.Award.Total
-		}
-		return fmt.Sprintf(
-			"%s ron from %s — %d", m.playerName(v.Winner), m.playerName(v.Loser), amount,
-		)
-	case game.OutcomeTsumo:
-		amount := 0
-		if v.Result != nil {
-			amount = v.Result.Award.Total
-		}
-		return fmt.Sprintf("%s tsumo — %d", m.playerName(v.Winner), amount)
-	case game.OutcomeRyuukyoku:
-		if len(v.TenpaiPlayers) == 0 {
-			return "Ryuukyoku — no tenpai"
-		}
-		names := make([]string, 0, len(v.TenpaiPlayers))
-		for _, s := range v.TenpaiPlayers {
-			names = append(names, m.playerName(s))
-		}
-		return "Ryuukyoku — tenpai: " + strings.Join(names, ", ")
-	}
-	return "Hand complete"
 }
 
 func (m Model) deltasRow(deltas, totals [4]int) string {

@@ -30,11 +30,9 @@ const winnerRowPrefix = "WIN "
 // non-winner rows stay vertically aligned with the winner row's label.
 const nonWinnerRowPrefix = "    "
 
-// renderEndPanel renders the enriched end-of-hand reveal panel for the
-// supported outcome variants (ron, tsumo, ryuukyoku). Returns "" when the
-// model is not in a hand-end state, when the underlying state is not a
-// supported outcome variant, or when there is no pending transition — the
-// caller falls back to its existing minimal rendering in those cases.
+// renderEndPanel renders the end-of-hand reveal panel for each outcome: ron,
+// tsumo, and ryuukyoku. Returns "" when the hand is not over, or when there is no
+// pending transition.
 func (m Model) renderEndPanel() string {
 	return m.fit(Model.drawEndPanel)
 }
