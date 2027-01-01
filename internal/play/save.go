@@ -78,7 +78,7 @@ func Restore(renderer Renderer, s SavedMatch) (m Model, exact bool, err error) {
 	if !exact {
 		match, _ = s.startHand()
 		m = NewWithMatch(renderer, match).skipBots()
-		m.ackText = "cannot restore the position — the hand starts again"
+		m.ackText = m.texts().CannotRestore
 	}
 	return m.focusDrawnTile(), exact, nil
 }

@@ -85,7 +85,9 @@ func TestZoneWidths(t *testing.T) {
 			}
 			for _, r := range renderers {
 				pond := slices.Repeat([]tile.Tile{tile.New(tile.M1)}, pondTilesPerRow(tt.tier))
-				if row := lipgloss.Width(renderPondZone(pond, r, len(pond))); row > side {
+				if row := lipgloss.Width(
+					Model{renderer: r}.renderPondZone(pond, len(pond)),
+				); row > side {
 					t.Errorf("%T: a pond row of %d columns breaks in a zone of %d", r, row, side)
 				}
 			}

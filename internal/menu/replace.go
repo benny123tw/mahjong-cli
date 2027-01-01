@@ -1,6 +1,10 @@
 package menu
 
-import tea "charm.land/bubbletea/v2"
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/benny123tw/mahjong-cli/internal/text"
+)
 
 const (
 	replaceNo = iota
@@ -14,8 +18,8 @@ type replaceSave struct {
 	seed    int64
 }
 
-func (s replaceSave) rows() []row {
-	return []row{replaceNo: {label: textNo}, replaceYes: {label: textYes}}
+func (s replaceSave) rows(t *text.Texts) []row {
+	return []row{replaceNo: {label: t.No}, replaceYes: {label: t.Yes}}
 }
 
 func (s replaceSave) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
@@ -24,7 +28,7 @@ func (s replaceSave) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 		return s, nil
 	}
 	key := press.String()
-	s.cursor = moveCursor(s.rows(), s.cursor, key)
+	s.cursor = moveCursor(s.rows(m.texts()), s.cursor, key)
 	switch {
 	case key == "enter" && s.cursor == replaceYes:
 		return m.startMatch(s.seed, s.options.rules)
@@ -35,5 +39,5 @@ func (s replaceSave) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (s replaceSave) view(m Model) string {
-	return m.page(indent+textReplace, s.rows(), s.cursor, textReplaceKeys)
+	return m.page(indent+m.texts().Replace, s.rows(m.texts()), s.cursor, m.texts().ReplaceKeys)
 }

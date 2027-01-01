@@ -167,7 +167,7 @@ func TestEndPanelNamesTheWindsOfTheFinishedHand(t *testing.T) {
 				wantShown(t, panel, points, 1)
 				at := theOnly(t, held[s], handTiles(panel, m.renderer, held[s]))
 				row := strings.Split(panel, "\n")[at.row]
-				if got := row[len(nonWinnerRowPrefix):]; !strings.HasPrefix(got, name+" ") {
+				if got := row[len("WIN "):]; !strings.HasPrefix(got, name+" ") {
 					t.Errorf("the row of seat %d does not start with %s: %q", s, name, row)
 				}
 			}

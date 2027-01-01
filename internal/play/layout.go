@@ -1,10 +1,14 @@
 package play
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
 // Tier identifies one of four breakpoint-derived layout sizes for the play
@@ -86,15 +90,12 @@ func minSize() (w, h int) {
 
 // SizeNotice returns the text that replaces a screen when the terminal is too
 // small, and "" when it is large enough or when its size is not known yet.
-func SizeNotice(width, height int) string {
+func SizeNotice(t *text.Texts, width, height int) string {
 	if _, ok := tierFor(width, height); ok || width == 0 {
 		return ""
 	}
 	minW, minH := minSize()
-	return fmt.Sprintf(
-		"Terminal too small — need %d×%d, got %d×%d.\nResize the terminal and try again.",
-		minW, minH, width, height,
-	)
+	return fmt.Sprintf(t.TooSmall, minW, minH, width, height)
 }
 
 // tierMinSize returns the (minWidth, minHeight) thresholds for a tier. View
@@ -137,6 +138,13 @@ func (m Model) stack(parts ...string) string {
 		rows = append(rows, part)
 	}
 	return strings.Join(rows, "\n")
+}
+
+// widest returns the text that needs the most columns.
+func widest(texts ...string) string {
+	return slices.MaxFunc(texts, func(a, b string) int {
+		return cmp.Compare(lipgloss.Width(a), lipgloss.Width(b))
+	})
 }
 
 // pack joins blocks into lines of at most width columns, with sep between the

@@ -8,7 +8,7 @@ import "github.com/benny123tw/mahjong-cli/internal/game"
 func (m Model) handleKan() Model {
 	if !m.isHumanDiscard() {
 		if !m.game.LegalClaims(HumanSeat).Kan {
-			m.ackText = "kan: illegal"
+			m.ackText = m.texts().NoKan
 			return m
 		}
 		return m.claim(game.Claim{Kind: game.ClaimKan}).focusDrawnTile()
@@ -16,20 +16,20 @@ func (m Model) handleKan() Model {
 
 	kans := m.game.SelfKans(HumanSeat)
 	if len(kans) == 0 {
-		m.ackText = "kan: no eligible declaration"
+		m.ackText = m.texts().NoSelfKan
 		if m.game.IsRiichiDeclared(HumanSeat) {
-			m.ackText = "kan: not allowed during riichi"
+			m.ackText = m.texts().NoKanInRiichi
 		}
 		return m
 	}
 	m, err := m.decide(decision{input: kans[0]})
 	if err != nil {
-		m.ackText = "kan: " + err.Error()
+		m.ackText = err.Error()
 		return m
 	}
-	m.ackText = "ankan declared"
+	m.ackText = m.texts().AnkanDeclared
 	if _, ok := kans[0].(game.InputDeclareShouminkan); ok {
-		m.ackText = "shouminkan declared"
+		m.ackText = m.texts().ShouminkanDeclared
 	}
 	m.peekVisible = false
 	return m.focusDrawnTile()

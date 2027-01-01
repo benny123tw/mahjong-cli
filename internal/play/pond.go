@@ -22,7 +22,7 @@ const pondMaxVisibleTiles = 12
 //
 // The caller derives `tilesPerRow` from the layout tier, so that pond density
 // scales with it.
-func renderPondZone(discards []tile.Tile, r Renderer, tilesPerRow int) string {
+func (m Model) renderPondZone(discards []tile.Tile, tilesPerRow int) string {
 	var lines []string
 
 	overflow := 0
@@ -33,7 +33,7 @@ func renderPondZone(discards []tile.Tile, r Renderer, tilesPerRow int) string {
 	}
 
 	if overflow > 0 {
-		lines = append(lines, labelStyle.Render(fmt.Sprintf("+%d earlier", overflow)))
+		lines = append(lines, labelStyle.Render(fmt.Sprintf(m.texts().Earlier, overflow)))
 	}
 
 	for start := 0; start < len(visible); start += tilesPerRow {
@@ -41,7 +41,7 @@ func renderPondZone(discards []tile.Tile, r Renderer, tilesPerRow int) string {
 		row := visible[start:end]
 		cells := make([]string, len(row))
 		for i, t := range row {
-			cells[i] = r.SmallTile(t)
+			cells[i] = m.renderer.SmallTile(t)
 		}
 		lines = append(lines, strings.Join(cells, ""))
 	}

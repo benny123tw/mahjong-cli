@@ -60,17 +60,17 @@ func (s settingsScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 		}
 		// Not in a tea.Cmd, because two of them can run in the wrong order.
 		if err := m.files.SaveSettings(m.settings); err != nil {
-			m.note = textNotSaved
+			m.note = m.texts().NotSaved
 		}
 	}
 	return s, nil
 }
 
 func (s settingsScreen) view(m Model) string {
-	tiles := textChinese
+	tiles := m.texts().Chinese
 	if m.settings.Tiles == tilesASCII {
-		tiles = textASCII
+		tiles = m.texts().ASCII
 	}
-	rows := []row{{label: textTiles, value: choice(tiles)}}
-	return m.page(indent+textSettings, rows, 0, textSettingsKeys)
+	rows := []row{{label: m.texts().Tiles, value: choice(tiles)}}
+	return m.page(indent+m.texts().Settings, rows, 0, m.texts().SettingsKeys)
 }

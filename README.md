@@ -136,6 +136,7 @@ internal/menu/             # Bubble Tea TUI: main menu, new game, settings, save
 internal/play/             # Bubble Tea TUI: model, render, keys, end panel
 internal/game/             # state machine, match progression, payouts, kan flow
 internal/store/            # settings and the saved match, as JSON files
+internal/text/             # all texts of the menu and the play screen
 internal/riichi/
   ├── tile/                # tile types, parser, sort
   ├── hand/                # decomposition, shanten, machi

@@ -236,8 +236,12 @@ func TestEastOnlyMatchEndsAfterEast4(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.want == "" {
-				if m.IsFinished() || m.HandLabel() != "East 4" {
-					t.Fatalf("finished = %v in %s, want East 4 next", m.IsFinished(), m.HandLabel())
+				if m.IsFinished() || m.HandIndex() != 3 {
+					t.Fatalf(
+						"finished = %v in hand %d, want East 4 next",
+						m.IsFinished(),
+						m.HandIndex(),
+					)
 				}
 				// East 4 is the last hand, also after a repeat.
 				if _, err := m.AdvanceFromOutcome(lost); err != nil {
@@ -447,8 +451,8 @@ func TestResumeMatchDealsTheSameHand(t *testing.T) {
 		if !reflect.DeepEqual(resumed, m) { // also the wall and its random generator
 			t.Fatalf("hand %d: %+v leads to another hand", hand, start)
 		}
-		if start.HandLabel() != m.HandLabel() {
-			t.Errorf("label = %s, want %s", start.HandLabel(), m.HandLabel())
+		if start.HandIndex != m.HandIndex() {
+			t.Errorf("hand index = %d, want %d", start.HandIndex, m.HandIndex())
 		}
 
 		var draw OutcomeRyuukyoku
@@ -467,7 +471,7 @@ func TestResumeMatchDealsTheSameHand(t *testing.T) {
 		}
 	}
 	start := m.HandStart()
-	if start.HandLabel() != "South 3" || start.Honba != 7 || start.RiichiSticks != 1 {
+	if start.HandIndex != 6 || start.Honba != 7 || start.RiichiSticks != 1 {
 		t.Errorf("the match went to %+v, want South 3 with 7 honba and a riichi stick", start)
 	}
 }

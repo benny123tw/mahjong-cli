@@ -6,29 +6,35 @@ type KeyBinding struct {
 	Label string
 }
 
-// footerKeys is the action footer, in display order. Keys that would do nothing
-// now are greyed. Pon, chi, and pass only work in the call window, which has its
-// own footer.
-var footerKeys = []KeyBinding{
-	{Key: "←/→", Label: "Move"},
-	{Key: "1-9", Label: "Jump"},
-	{Key: "D", Label: "Discard"},
-	{Key: "R", Label: "Riichi"},
-	{Key: "T", Label: "Tsumo"},
-	{Key: "K", Label: "Kan"},
-	{Key: "?", Label: "Peek"},
-	{Key: "Q", Label: "Quit"},
+// footerKeys returns the action footer, in display order. Keys that would do
+// nothing now are greyed. Pon, chi, and pass only work in the call window, which
+// has its own footer.
+func (m Model) footerKeys() []KeyBinding {
+	t := m.texts()
+	return []KeyBinding{
+		{Key: "←/→", Label: t.KeyMove},
+		{Key: "1-9", Label: t.KeyJump},
+		{Key: "D", Label: t.KeyDiscard},
+		{Key: "R", Label: t.KeyRiichi},
+		{Key: "T", Label: t.KeyTsumo},
+		{Key: "K", Label: t.KeyKan},
+		{Key: "?", Label: t.KeyPeek},
+		{Key: "Q", Label: t.KeyQuit},
+	}
 }
 
 // shortFooterKeys replaces footerKeys on a line that is too narrow for them.
 // The keys it leaves out still work.
-var shortFooterKeys = []KeyBinding{
-	{Key: "D", Label: "Disc"},
-	{Key: "R", Label: "Rii"},
-	{Key: "T", Label: "Tsu"},
-	{Key: "K", Label: "Kan"},
-	{Key: "?", Label: "Peek"},
-	{Key: "Q", Label: "Quit"},
+func (m Model) shortFooterKeys() []KeyBinding {
+	t := m.texts()
+	return []KeyBinding{
+		{Key: "D", Label: t.KeyDiscardShort},
+		{Key: "R", Label: t.KeyRiichiShort},
+		{Key: "T", Label: t.KeyTsumoShort},
+		{Key: "K", Label: t.KeyKan},
+		{Key: "?", Label: t.KeyPeek},
+		{Key: "Q", Label: t.KeyQuit},
+	}
 }
 
 // isKeyLive reports whether the key does something while the action footer is

@@ -14,6 +14,7 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/riichi/score"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/yaku"
+	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
 const (
@@ -234,7 +235,7 @@ func TestFooterLightsUpTheKeysThatWork(t *testing.T) {
 				return m
 			}
 			footer := position().renderFooter()
-			for _, b := range footerKeys {
+			for _, b := range position().footerKeys() {
 				if len(b.Key) > 1 {
 					continue // the cursor keys
 				}
@@ -498,7 +499,11 @@ func TestWinPanelListsEverythingThatScores(t *testing.T) {
 		DoraHan:     2, Han: 3, Fu: 40,
 		Award: score.Compute(3, 40, false, false, false),
 	}
-	if got, want := formatYakuList(normal, 80), "Yaku: Riichi 1 · Dora 2"; got != want {
+	if got, want := formatYakuList(
+		&text.English,
+		normal,
+		80,
+	), "Yaku: Riichi 1 · Dora 2"; got != want {
 		t.Errorf("yaku = %q, want %q", got, want)
 	}
 	yakuman := &calc.Result{
@@ -506,7 +511,8 @@ func TestWinPanelListsEverythingThatScores(t *testing.T) {
 		Han:         13, Fu: 60,
 		Award: score.Compute(13, 60, false, false, true),
 	}
-	got := formatYakuList(yakuman, 80) + " / " + formatTotals(yakuman)
+	got := formatYakuList(&text.English, yakuman, 80) + " / " +
+		formatTotals(&text.English, yakuman)
 	if want := "Yaku: Suuankou / Yakuman · Base 8000"; got != want {
 		t.Errorf("yakuman = %q, want %q", got, want)
 	}
