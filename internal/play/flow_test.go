@@ -48,7 +48,7 @@ func openForClaims(t *testing.T, g *game.Game, from game.Seat, discard string) {
 }
 
 func tick(m Model) Model {
-	updated, _ := m.Update(BotTickMsg{game: m.game})
+	updated, _ := m.Update(m.botTick())
 	return updated.(Model)
 }
 
@@ -168,6 +168,33 @@ func TestKeyDuringABotTurnSchedulesNoSecondTick(t *testing.T) {
 	}
 	if _, cmd := m.handleKeyPress("left"); cmd != nil {
 		t.Error("a key press on the bot's turn scheduled another tick")
+	}
+}
+
+// A pass on a tile that the human cannot claim moves the bots at once, so it can
+// become the human's turn while a tick is still on its way.
+func TestQuickDiscardAfterAPassKeepsTheSpeedOfTheBots(t *testing.T) {
+	m, g := newTable(t)
+	openForClaims(t, g, game.SeatEast, "9s")
+	first := m.Init()
+
+	updated, cmd := m.handleKeyPress("space")
+	if m = updated.(Model); !m.isHumanDiscard() || cmd != nil {
+		t.Fatalf("after the pass: state = %#v, new tick = %v", g.State(), cmd != nil)
+	}
+	updated, second := m.handleKeyPress("d")
+	if m = updated.(Model); !m.isBotTurn() || second == nil {
+		t.Fatalf("after the discard: state = %#v, new tick = %v", g.State(), second != nil)
+	}
+
+	discarded := fingerprint(m)
+	updated, cmd = m.Update(first())
+	if m = updated.(Model); fingerprint(m) != discarded || cmd != nil {
+		t.Error("the tick from before the pass also moves the bots")
+	}
+	updated, cmd = m.Update(second())
+	if m = updated.(Model); fingerprint(m) == discarded || cmd == nil {
+		t.Error("the bots do not go on after their own tick")
 	}
 }
 
@@ -385,7 +412,7 @@ func TestMessageIsGoneWhenTheHumanHasToAct(t *testing.T) {
 		if !m.isBotTurn() {
 			break
 		}
-		updated, _ := m.Update(BotTickMsg{game: m.game})
+		updated, _ := m.Update(m.botTick())
 		m = updated.(Model)
 	}
 	if m.isBotTurn() || m.ackText != "" {
