@@ -46,6 +46,13 @@ func TestTextStaysInTheCanvas(t *testing.T) {
 	}
 }
 
+func needBlocks(t *testing.T) {
+	t.Helper()
+	if !Blocks {
+		t.Skip("there are no halves with wide block characters")
+	}
+}
+
 // TestHalfAWideCharacterDoesNotStay checks that the row keeps its width when something
 // covers one of the two columns.
 func TestHalfAWideCharacterDoesNotStay(t *testing.T) {
@@ -60,6 +67,9 @@ func TestHalfAWideCharacterDoesNotStay(t *testing.T) {
 		"fill on the second column": {func(c *Canvas) { c.Fill(3, 0, 1, 1, red) }, "一  "},
 		"half a cell":               {func(c *Canvas) { c.Half(1, 0, red) }, " ▀二"},
 	} {
+		if name == "half a cell" && !Blocks {
+			continue
+		}
 		t.Run(name, func(t *testing.T) {
 			c := New(4, 1, nil)
 			c.Text(0, 0, "一二", Pen{})
@@ -93,6 +103,7 @@ func TestTextLiesOnThePaper(t *testing.T) {
 }
 
 func TestHalvesShareACell(t *testing.T) {
+	needBlocks(t)
 	for name, tc := range map[string]struct {
 		up, down color.Color
 		text     string

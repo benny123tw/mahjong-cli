@@ -325,13 +325,16 @@ func TestEveryDoraIndicatorShows(t *testing.T) {
 	}
 }
 
+// withEdges returns the text with the edge that the tiles have in this terminal.
+func withEdges(s string) string { return strings.ReplaceAll(s, "▏", paint.Mark.Edge) }
+
 func TestPeekShowsTheWaitAfterTheSelectedDiscard(t *testing.T) {
 	m, g := newTable(t)
 	g.SetTestHand(game.SeatSouth, tiles(t, tenpai+"9m"))
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
 	m.cursor = 13
 	m = pressKey(t, m, "?")
-	wantShown(t, rail(m), "Waits ▏6索▏9索  after 9m ", 1)
+	wantShown(t, rail(m), withEdges("Waits ▏6索▏9索  after 9m "), 1)
 	m = pressKey(t, m, "1")
 	wantShown(t, rail(m), "Not tenpai, shanten 1  after 1m ", 1)
 	for _, key := range []string{"?", "d"} {
@@ -346,8 +349,8 @@ func TestCallWindowShowsPeekAndMessages(t *testing.T) {
 	g.SetTestHand(game.SeatSouth, tiles(t, "123m46m456789p22s")) // no yaku on 5m
 	g.SetTestPond(game.SeatEast, tiles(t, "5m"))
 	g.SetTestState(game.StateAwaitingClaims{Discard: tiles(t, "5m")[0], Discarder: game.SeatEast})
-	wantShown(t, rail(m), "E Kamicha discards ▏5萬 ", 1)
-	wantShown(t, rail(pressKey(t, m, "?")), "Waits ▏5萬 ", 1)
+	wantShown(t, rail(m), withEdges("E Kamicha discards ▏5萬 "), 1)
+	wantShown(t, rail(pressKey(t, m, "?")), withEdges("Waits ▏5萬 "), 1)
 	for key, want := range map[string]string{
 		"p": "pon: illegal", "k": "kan: illegal", "r": "ron: no yaku",
 	} {
@@ -518,7 +521,7 @@ func TestWinPanelListsEverythingThatScores(t *testing.T) {
 		DoraHan:     2, Han: 3, Fu: 40,
 		Award: score.Compute(3, 40, false, false, false),
 	}).View().Content)
-	for _, want := range []string{`Riichi [ ·]+ 1 han `, `Dora [ ·]+ 2 han `, `3 han 40 fu `} {
+	for _, want := range []string{`Riichi [ ·.]+ 1 han `, `Dora [ ·.]+ 2 han `, `3 han 40 fu `} {
 		if got := len(regexp.MustCompile(want).FindAllString(screen, -1)); got != 1 {
 			t.Errorf("%d times %q, want 1:\n%s", got, want, screen)
 		}
@@ -648,12 +651,16 @@ func TestRiichiStickLiesInFrontOfItsSeat(t *testing.T) {
 					m.match.SetTestScore(game.Seat(s), n)
 				}
 				m = size.show(m)
-				if screen := wantFit(t, m, size); strings.Contains(screen, paint.Mark.Dot) {
-					t.Errorf("a stick without riichi:\n%s", screen)
+				before := places(wantFit(t, m, size), paint.Mark.Dot) // the dot can be a letter
+				if paint.Blocks && len(before) > 0 {
+					t.Errorf("a stick without riichi:\n%s", wantFit(t, m, size))
 				}
 				g.SetTestRiichiDeclared(seat, true)
 				screen := wantFit(t, m, size)
-				dots := places(screen, paint.Mark.Dot)
+				dots := slices.DeleteFunc(
+					places(screen, paint.Mark.Dot),
+					func(at place) bool { return slices.Contains(before, at) },
+				)
 				if len(dots) != 1 {
 					t.Fatalf("%d sticks, want 1:\n%s", len(dots), screen)
 				}

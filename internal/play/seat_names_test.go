@@ -323,7 +323,7 @@ func TestOpponentsShowTheirTilesInHand(t *testing.T) {
 						}
 					}
 				}
-				if len(sides) == 2 && sides[len(held)] >= sides[len(held)+1] {
+				if paint.Blocks && len(sides) == 2 && sides[len(held)] >= sides[len(held)+1] {
 					t.Errorf("the hand at the side does not grow with a draw: %v", sides)
 				}
 			})

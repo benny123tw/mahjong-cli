@@ -164,6 +164,7 @@ func places(screen, block string) []place {
 			x += next
 			if col := lipgloss.Width(row[:x]); showsAt(rows[y:], want, col) {
 				found = append(found, place{y, col})
+				x += len(want[0]) - 1 // the next one does not share a column with it
 			}
 		}
 	}
@@ -500,6 +501,7 @@ func TestCardsFitWithWideAmbiguousCharacters(t *testing.T) {
 	wideTests := []string{
 		"TestPlayScreenFitsLateInAHand", "TestEndPanelFitsTheTerminal",
 		"TestGuideShowsEveryYakuOnEveryTerminal", "TestSelectedTileIsOneRowHigher",
+		"TestUraDoraOfFourKansFits", "TestSideHandsShowInEveryTerminal",
 	}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.v",
 		"-test.run=^("+strings.Join(wideTests, "|")+")$/HanziRenderer")
@@ -511,6 +513,51 @@ func TestCardsFitWithWideAmbiguousCharacters(t *testing.T) {
 	for _, name := range wideTests {
 		if !strings.Contains(string(out), "--- PASS: "+name+"/play.HanziRenderer/64x24/zh-TW") {
 			t.Errorf("%s did not run for the cards", name)
+		}
+	}
+}
+
+// TestUraDoraOfFourKansFits covers the longest row below the name of the winner, beside the
+// points of every length.
+func TestUraDoraOfFourKansFits(t *testing.T) {
+	for _, size := range screenSizes {
+		for _, total := range []int{1000, 18000, 144000} {
+			for _, winner := range []game.Seat{HumanSeat, game.SeatWest} {
+				t.Run(fmt.Sprintf("%s/%d/%d", size, total, winner), func(t *testing.T) {
+					gm := fourKans(t, winner, nil)
+					g := gm.CurrentGame()
+					for s := range game.Seat(4) { // only the winner has an ura-dora
+						g.SetTestRiichiDeclared(s, s == winner)
+					}
+					result := &calc.Result{Award: score.Award{Total: total}}
+					m := size.show(endHand(t, NewWithMatch(size.renderer, gm), game.OutcomeRon{
+						Winner: winner, Loser: game.SeatEast, Tile: tile.New(tile.EastWind),
+						Result: result,
+					}))
+					screen := wantFit(t, m, size)
+					at := places(screen, size.language.UraDora)
+					if len(at) != 1 {
+						t.Fatalf("the ura-dora is %d times on the panel:\n%s", len(at), screen)
+					}
+					row := strings.Split(screen, "\n")[at[0].row]
+					row = fromColumn(row, at[0].col+lipgloss.Width(size.language.UraDora))
+					ura := g.UradoraIndicators(winner)
+					if len(ura) != 5 {
+						t.Fatalf("%d indicators, want 5", len(ura))
+					}
+					wantTiles(t, row, size.renderer, ura)
+
+					end := lipgloss.Width(size.language.UraDora) + 1 + len(ura)*tileWidth
+					rest := fromColumn(row, end-lipgloss.Width(size.language.UraDora))
+					if strings.Contains(rest, "▀") {
+						return // large digits
+					}
+					wantShown(t, rest, strconv.Itoa(total)+" "+size.language.Points, 1)
+					if size.width > minWidth && paint.Blocks {
+						t.Errorf("there is room for large digits:\n%s", screen)
+					}
+				})
+			}
 		}
 	}
 }

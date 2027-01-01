@@ -149,10 +149,12 @@ func (s screen) drawWinHead(
 	x, y, width int, word, how string, winner game.Seat, result *calc.Result,
 ) {
 	left := s.stamp(x, y, word) + 2
-	s.Text(left, y, s.m.playerName(winner), bold(s.High))
-	s.Text(left, y+1, how, pen(s.Mid))
+	end := s.Text(left, y, s.m.playerName(winner), bold(s.High))
+	end = max(end, s.Text(left, y+1, how, pen(s.Mid)))
 	if ura := s.m.game.UradoraIndicators(winner); len(ura) > 0 {
-		s.smallTiles(s.Text(left, y+2, s.t.UraDora+" ", pen(s.Mid)), y+2, ura)
+		column := s.Text(left, y+2, s.t.UraDora+" ", pen(s.Mid))
+		s.smallTiles(column, y+2, ura)
+		end = max(end, column+len(ura)*tileWidth)
 	}
 	if result == nil {
 		return
@@ -161,6 +163,10 @@ func (s screen) drawWinHead(
 	right := x + width
 	s.TextRight(right, y+stampRows-1, s.t.Points, bold(s.Gold))
 	right -= lipgloss.Width(s.t.Points) + 1
+	if right-paint.PixelWidth(points) <= end { // five indicators in a narrow terminal
+		s.TextRight(right, y+stampRows-1, points, bold(s.Gold))
+		return
+	}
 	s.Pixels(right-paint.PixelWidth(points), y, points, s.Gold)
 }
 
@@ -282,7 +288,6 @@ const nameWidth = 11
 // an empty column.
 func (s screen) seatTiles(seat game.Seat, width int) [][][]tile.Tile {
 	hand, _ := s.m.finalHand(seat)
-	slices.SortStableFunc(hand, func(a, b tile.Tile) int { return cmp.Compare(a.ID, b.ID) })
 	lines := [][][]tile.Tile{{hand}}
 	used := len(hand) * tileWidth
 	for _, meld := range s.m.game.Melds(seat) {
@@ -363,6 +368,7 @@ func (s screen) drawDraw(o game.OutcomeRyuukyoku) {
 // declared the kan.
 func (m Model) finalHand(s game.Seat) (tiles []tile.Tile, won bool) {
 	tiles = slices.Clone(m.game.Hand(s))
+	slices.SortStableFunc(tiles, func(a, b tile.Tile) int { return cmp.Compare(a.ID, b.ID) })
 	without := func(t tile.Tile) []tile.Tile {
 		if i := slices.Index(tiles, t); i >= 0 {
 			return slices.Delete(tiles, i, i+1)

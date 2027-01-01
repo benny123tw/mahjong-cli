@@ -320,7 +320,7 @@ func TestDemoEndShowsEveryYakuOnASmallTerminal(t *testing.T) {
 				Update(tea.WindowSizeMsg{Width: 64, Height: 24})
 			screen := ansi.Strip(model.View().Content)
 			for yaku, han := range want {
-				line := regexp.MustCompile(fmt.Sprintf(` %s [ ·]* %d han `, yaku, han))
+				line := regexp.MustCompile(fmt.Sprintf(` %s [ ·.]* %d han `, yaku, han))
 				if !line.MatchString(screen) {
 					t.Errorf("no %s with %d han on the panel:\n%s", yaku, han, screen)
 				}

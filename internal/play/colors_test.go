@@ -94,3 +94,45 @@ func TestHotButtonsStandOutWithoutColors(t *testing.T) {
 		t.Errorf("the buttons are %+v, want ron first", keys)
 	}
 }
+
+// TestSideHandsShowInEveryTerminal covers a terminal that has neither colors nor narrow block
+// characters, where two tiles share a cell.
+func TestSideHandsShowInEveryTerminal(t *testing.T) {
+	for _, size := range screenSizes {
+		t.Run(size.String(), func(t *testing.T) {
+			for _, profile := range profiles {
+				painted := map[int]int{} // the rows with a part of the hand, by its tiles
+				for count := 1; count <= 14; count++ {
+					m, g := newTable(t)
+					g.SetTestHand(game.SeatEast, tiles(t, noten+"1z")[:count])
+					m = withProfile(size.show(m), profile)
+					s := m.draw()
+					if s.sideHands == 0 {
+						return
+					}
+					g.SetTestHand(game.SeatEast, nil)
+					column := s.console - pondWidth - 2 - s.sideHands
+					empty := cells(m.draw().String())
+					for i, c := range cells(s.String()) {
+						if c != empty[i] && i%size.width == column {
+							painted[count]++
+						}
+					}
+					rows := (count + 1) / 2 // without colors, only every other tile shows
+					if s.tall && profile > colorprofile.ASCII {
+						rows = count
+					}
+					if got := painted[count]; got < rows {
+						t.Errorf(
+							"%v: %d tiles are on %d rows, want at least %d",
+							profile,
+							count,
+							got,
+							rows,
+						)
+					}
+				}
+			}
+		})
+	}
+}

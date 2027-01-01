@@ -3,6 +3,7 @@ package play
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1156,6 +1157,36 @@ func TestEndPanelRonRevealsHandsAndYakuBreakdown(t *testing.T) {
 	}
 }
 
+// TestEndPanelSortsTheHandOfABot covers the winner whose tiles the engine does not sort.
+func TestEndPanelSortsTheHandOfABot(t *testing.T) {
+	const shuffled, sorted = "9s5m1z2p3m9s1p4m1z3p6m7m8m", "345678m123p99s11z"
+	for name, drawn := range map[string]string{"ron": "", "tsumo": "4m"} {
+		t.Run(name, func(t *testing.T) {
+			m, g := newTable(t)
+			won := tiles(t, "4m")[0]
+			hand := append(tiles(t, drawn), tiles(t, shuffled)...)
+			g.SetTestHand(game.SeatWest, hand)
+			var outcome game.Outcome = game.OutcomeTsumo{Winner: game.SeatWest, Tile: won, Result: &calc.Result{}}
+			if name == "ron" {
+				outcome = game.OutcomeRon{
+					Winner: game.SeatWest,
+					Loser:  HumanSeat,
+					Tile:   won,
+					Result: &calc.Result{},
+				}
+			}
+			m = endHand(t, m, outcome)
+			got, _ := m.finalHand(game.SeatWest)
+			if want := append(tiles(t, sorted), won); !slices.Equal(got, want) {
+				t.Errorf("the hand is %v, want %v", got, want)
+			}
+			if !slices.Equal(g.Hand(game.SeatWest), hand) {
+				t.Error("the panel changes the hand in the game")
+			}
+		})
+	}
+}
+
 // TestEndPanelRaisesTheWinningTile: the winning tile is the last one of the hand, apart from
 // the others and one row higher.
 func TestEndPanelRaisesTheWinningTile(t *testing.T) {
@@ -1231,8 +1262,7 @@ func TestEndPanelRaisesTheWinningTile(t *testing.T) {
 	if len(five) != 3 { // two in the hand, and the one from the discard
 		t.Fatalf("%d 5p in the hand, want 3:\n%s", len(five), plain(view))
 	}
-	pair := handTiles(view, mu.renderer, tile.New(tile.M9))
-	want := place{last.row - 1, pair[1].col + tileWidth + 2}
+	want := place{last.row - 1, last.col + tileWidth + 2}
 	if five[0] != want {
 		t.Errorf("the winning tile is at %v, want %v:\n%s", five[0], want, plain(view))
 	}
@@ -1365,7 +1395,7 @@ func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 func wantYaku(t *testing.T, view string, names ...string) {
 	t.Helper()
 	for _, name := range names {
-		if !regexp.MustCompile(" " + name + ` [ ·]+ 1 han `).MatchString(plain(view)) {
+		if !regexp.MustCompile(" " + name + ` [ ·.]+ 1 han `).MatchString(plain(view)) {
 			t.Errorf("end panel missing the yaku %s with its han. View:\n%s", name, view)
 		}
 	}

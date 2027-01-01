@@ -95,9 +95,14 @@ func (s screen) drawSide(seat game.Seat, marks pondMarks, x, handX int) {
 	}
 	held := len(s.m.game.Hand(seat))
 	first := 2*s.consoleRow + consoleRows - held*half/2
+	apart := true // the tiles have two shades
+	if !paint.Blocks {
+		first -= first % 2
+		apart = s.tall // or two tiles share a cell
+	}
 	for row := range held * half {
 		ink := s.Back
-		if row/half%2 == 1 {
+		if apart && row/half%2 == 1 {
 			ink = s.BackAlt
 		}
 		for column := range s.sideHands {
