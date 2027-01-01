@@ -13,6 +13,7 @@ func (g *Game) declareAnkan(seat Seat, id uint8) {
 	g.melds[seat] = append(g.melds[seat], Meld{Kind: MeldKan, KanKind: KanAnkan, Tiles: tiles})
 	g.interrupt()
 	g.logf("ankan %s %s", seatName(seat), tile.Tile{ID: id})
+	g.record(Move{Kind: MoveAnkan, Seat: seat, Tile: tiles[0]})
 	g.afterKan(seat)
 }
 
@@ -22,6 +23,7 @@ func (g *Game) declareShouminkan(seat Seat, id uint8) {
 	added := g.hands[seat][slices.IndexFunc(g.hands[seat], hasID(id))]
 	g.state = StateAwaitingChankan{UpgradeTile: added, Declarer: seat}
 	g.logf("shouminkan-pending %s %s", seatName(seat), added)
+	g.record(Move{Kind: MoveShouminkan, Seat: seat, Tile: added})
 }
 
 func (g *Game) completeShouminkan(seat Seat, id uint8) {

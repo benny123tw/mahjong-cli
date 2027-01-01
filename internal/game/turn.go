@@ -44,6 +44,8 @@ type Game struct {
 	// "ron South from East on 5p" / "ryuukyoku tenpai=[South]".
 	log []string
 
+	moves []Move // see Moves
+
 	seed int64
 
 	// testOpen is a per-seat open flag set by SetTestOpen for tests that
@@ -403,6 +405,11 @@ func (g *Game) discard(s Seat, in InputDiscard) error {
 	g.discards[s] = append(g.discards[s], t)
 	g.lastDrawWasRinshan[s] = false
 	g.logf("discard %s %s", seatName(s), t)
+	kind := MoveDiscard
+	if in.Riichi {
+		kind = MoveRiichi
+	}
+	g.record(Move{Kind: kind, Seat: s, Tile: t})
 	g.state = StateAwaitingClaims{Discard: t, Discarder: s, Riichi: in.Riichi}
 	return nil
 }
@@ -483,13 +490,14 @@ func (g *Game) call(caller Seat, c Claim, s StateAwaitingClaims) {
 	m := Meld{From: s.Discarder}
 	var fromHand []uint8
 	var verb string
+	var move MoveKind
 	switch c.Kind {
 	case ClaimChi:
-		m.Kind, verb, fromHand = MeldChi, "chi", c.ChiTiles[:]
+		m.Kind, move, verb, fromHand = MeldChi, MoveChi, "chi", c.ChiTiles[:]
 	case ClaimPon:
-		m.Kind, verb, fromHand = MeldPon, "pon", []uint8{id, id}
+		m.Kind, move, verb, fromHand = MeldPon, MovePon, "pon", []uint8{id, id}
 	case ClaimKan:
-		m.Kind, verb, fromHand = MeldKan, "minkan", []uint8{id, id, id}
+		m.Kind, move, verb, fromHand = MeldKan, MoveMinkan, "minkan", []uint8{id, id, id}
 		m.KanKind = KanMinkan
 	case ClaimPass, ClaimRon:
 	}
@@ -508,6 +516,7 @@ func (g *Game) call(caller Seat, c Claim, s StateAwaitingClaims) {
 
 	g.interrupt()
 	g.logf("%s %s from %s on %s", verb, seatName(caller), seatName(s.Discarder), s.Discard)
+	g.record(Move{Kind: move, Seat: caller, Tile: s.Discard, From: s.Discarder})
 	g.state = StateAwaitingDiscard{Player: caller, AfterCall: true}
 	if c.Kind == ClaimKan {
 		g.afterKan(caller)
