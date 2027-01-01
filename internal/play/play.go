@@ -37,9 +37,15 @@ const botTickInterval = 250 * time.Millisecond
 // BotTickMsg fires periodically while the game is on a bot seat. The Update
 // handler consults game state and dispatches one bot decision per tick.
 //
-// A tick names its game. One that is still on its way when the player leaves
-// would otherwise make the bots of the next match play twice as fast.
-type BotTickMsg struct{ game *game.Game }
+// Each tick schedules the next one until the human has to act, and a key press
+// starts a new chain of ticks. Only the newest chain of the game on the screen
+// counts. A tick of an older one can still be on its way after the player leaves
+// the match, or after a pass and a quick discard. It would otherwise make the
+// bots play twice as fast.
+type BotTickMsg struct {
+	game  *game.Game
+	chain int
+}
 
 // LeaveMsg says that the player leaves the match. A model that hosts the play
 // screen takes this message for itself. Without a host it comes back to Update,
@@ -90,6 +96,10 @@ type Model struct {
 
 	// ackText is the feedback on the last key press, shown in the footer.
 	ackText string
+
+	// tickChain is the number of the newest chain of bot ticks. Init starts
+	// chain 0.
+	tickChain int
 
 	// tight is set only while fit draws a screen that is too large for the
 	// terminal. The human's and the toimen's ponds then take one row each, boxed
@@ -178,7 +188,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case LeaveMsg:
 		return m, tea.Quit
 	case BotTickMsg:
-		if msg.game != m.game {
+		if msg != m.botTick() {
 			return m, nil
 		}
 		if m.pendingTransition != nil {
@@ -205,8 +215,7 @@ func (m Model) handleKeyPress(key string) (tea.Model, tea.Cmd) {
 		m.game = m.match.CurrentGame()
 		m.ackText = ""
 		m.peekVisible = false
-		m = m.settle()
-		return m, m.maybeBotTickCmd()
+		return m.settle().startBotTicks()
 	}
 	if key == "q" {
 		return m, leave
@@ -226,7 +235,7 @@ func (m Model) handleKeyPress(key string) (tea.Model, tea.Cmd) {
 	if tickPending {
 		return m, nil
 	}
-	return m, m.maybeBotTickCmd()
+	return m.startBotTicks()
 }
 
 // settle does what needs no decision after an input: the human's draw, or the
@@ -294,8 +303,18 @@ func (m Model) maybeBotTickCmd() tea.Cmd {
 	if !m.isBotTurn() {
 		return nil
 	}
-	return tea.Tick(botTickInterval, func(time.Time) tea.Msg { return BotTickMsg{game: m.game} })
+	return tea.Tick(botTickInterval, func(time.Time) tea.Msg { return m.botTick() })
 }
+
+// startBotTicks starts a new chain of ticks when a bot has to act. A tick that
+// is still on its way no longer counts.
+func (m Model) startBotTicks() (tea.Model, tea.Cmd) {
+	m.tickChain++
+	return m, m.maybeBotTickCmd()
+}
+
+// botTick is a tick of the newest chain, the only one that moves the bots.
+func (m Model) botTick() BotTickMsg { return BotTickMsg{game: m.game, chain: m.tickChain} }
 
 // isBotTurn reports whether the game goes on without the human: a bot has to
 // act, or a tile is open for claims and the human has no legal claim on it.

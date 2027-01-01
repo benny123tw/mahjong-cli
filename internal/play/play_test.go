@@ -484,7 +484,7 @@ func TestBotTickAdvancesBotTurn(t *testing.T) {
 	// Drive the bot tick directly (skipping the wall-clock wait) and verify
 	// the bot drew + discarded — state should be on the next player or
 	// through to claims.
-	updated, _ := m.Update(BotTickMsg{game: m.game})
+	updated, _ := m.Update(m.botTick())
 	mu, ok := updated.(Model)
 	if !ok {
 		t.Fatalf("Update returned %T, want Model", updated)
@@ -700,7 +700,7 @@ func TestBotDispatchTsumoOnWinningHand(t *testing.T) {
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatEast})
 
 	m := NewWithGame(HanziRenderer{}, g)
-	updated, _ := m.Update(BotTickMsg{game: m.game})
+	updated, _ := m.Update(m.botTick())
 	mu := updated.(Model)
 
 	st, ok := mu.GameState().(game.StateRoundOver)
@@ -724,7 +724,7 @@ func TestBotDispatchRiichiOnTenpaiHand(t *testing.T) {
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatEast})
 
 	m := NewWithGame(HanziRenderer{}, g)
-	updated, _ := m.Update(BotTickMsg{game: m.game})
+	updated, _ := m.Update(m.botTick())
 	mu := updated.(Model)
 
 	cs, ok := mu.GameState().(game.StateAwaitingClaims)
@@ -764,7 +764,7 @@ func TestBotDispatchRonOnYakuBearingDiscard(t *testing.T) {
 	)
 
 	m := NewWithGame(HanziRenderer{}, g)
-	updated, _ := m.Update(BotTickMsg{game: m.game})
+	updated, _ := m.Update(m.botTick())
 	mu := updated.(Model)
 
 	st, ok := mu.GameState().(game.StateRoundOver)
@@ -806,7 +806,7 @@ func TestBotDispatchPonOnYakuhaiDiscard(t *testing.T) {
 	)
 
 	m := NewWithGame(HanziRenderer{}, g)
-	updated, _ := m.Update(BotTickMsg{game: m.game})
+	updated, _ := m.Update(m.botTick())
 	mu := updated.(Model)
 
 	st, ok := mu.GameState().(game.StateAwaitingDiscard)
@@ -847,7 +847,7 @@ func TestBotDispatchAvoidsGenbutsuAgainstRiichiDeclarer(t *testing.T) {
 	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatNorth})
 
 	m := NewWithGame(HanziRenderer{}, g)
-	updated, _ := m.Update(BotTickMsg{game: m.game})
+	updated, _ := m.Update(m.botTick())
 	mu := updated.(Model)
 
 	// After dispatch, the discard sits at the back of North's pond.
@@ -878,7 +878,7 @@ func TestBotDispatchDoesNotSubmitForHuman(t *testing.T) {
 	)
 
 	m := NewWithGame(HanziRenderer{}, g)
-	updated, _ := m.Update(BotTickMsg{game: m.game})
+	updated, _ := m.Update(m.botTick())
 	mu := updated.(Model)
 
 	if st, ok := mu.GameState().(game.StateRoundOver); ok {
@@ -926,7 +926,7 @@ func TestEndOfHandAckPanelOnRoundOver(t *testing.T) {
 	}})
 
 	model := NewWithMatch(HanziRenderer{}, m)
-	updated, _ := model.Update(BotTickMsg{game: model.game})
+	updated, _ := model.Update(model.botTick())
 	mu := updated.(Model)
 
 	if mu.pendingTransition == nil {
@@ -953,7 +953,7 @@ func TestKeypressOnAckAdvancesToNextHand(t *testing.T) {
 
 	model := NewWithMatch(HanziRenderer{}, m)
 	// First Update fires AdvanceFromOutcome and sets pendingTransition.
-	model1, _ := model.Update(BotTickMsg{game: model.game})
+	model1, _ := model.Update(model.botTick())
 	mu1 := model1.(Model)
 	if mu1.pendingTransition == nil {
 		t.Fatalf("first tick did not set pendingTransition")
@@ -1209,7 +1209,7 @@ func TestBotDiscardsGenbutsuFromAHopelessHand(t *testing.T) {
 	}
 
 	m := NewWithGame(HanziRenderer{}, g)
-	updated, _ := m.Update(BotTickMsg{game: m.game})
+	updated, _ := m.Update(m.botTick())
 	mu := updated.(Model)
 
 	northPond := mu.Pond(game.SeatNorth)
@@ -1492,7 +1492,7 @@ func TestEndPanelRonRevealsHandsAndYakuBreakdown(t *testing.T) {
 	}})
 
 	model := NewWithMatch(HanziRenderer{}, m)
-	updated, _ := model.Update(BotTickMsg{game: model.game})
+	updated, _ := model.Update(model.botTick())
 	mu := updated.(Model)
 	view := mu.View().Content
 
@@ -1613,7 +1613,7 @@ func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
 	}})
 
 	model := NewWithMatch(HanziRenderer{}, m)
-	updated, _ := model.Update(BotTickMsg{game: model.game})
+	updated, _ := model.Update(model.botTick())
 	mu := updated.(Model)
 	view := mu.View().Content
 
@@ -1634,7 +1634,7 @@ func TestEndPanelFooterReplacesActionFooter(t *testing.T) {
 		TenpaiPlayers: []game.Seat{game.SeatSouth},
 	}})
 	model := NewWithMatch(HanziRenderer{}, m)
-	updated, _ := model.Update(BotTickMsg{game: model.game})
+	updated, _ := model.Update(model.botTick())
 	mu := updated.(Model)
 	view := mu.View().Content
 
@@ -1702,7 +1702,7 @@ func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 			}})
 
 			model := NewWithMatch(HanziRenderer{}, m)
-			updated, _ := model.Update(BotTickMsg{game: model.game})
+			updated, _ := model.Update(model.botTick())
 			mu := updated.(Model)
 			view := mu.View().Content
 
@@ -1789,7 +1789,7 @@ func TestEndPanelTsumoRevealsHandsAndYakuBreakdown(t *testing.T) {
 	}})
 
 	model := NewWithMatch(HanziRenderer{}, m)
-	updated, _ := model.Update(BotTickMsg{game: model.game})
+	updated, _ := model.Update(model.botTick())
 	mu := updated.(Model)
 	view := mu.View().Content
 
@@ -1837,7 +1837,7 @@ func TestEndPanelRonChankanLabelsHeader(t *testing.T) {
 	}})
 
 	model := NewWithMatch(HanziRenderer{}, m)
-	updated, _ := model.Update(BotTickMsg{game: model.game})
+	updated, _ := model.Update(model.botTick())
 	mu := updated.(Model)
 	view := mu.View().Content
 
@@ -2022,7 +2022,7 @@ func TestEndPanelMaxTierFitsFourteenTileHandsWithMelds(t *testing.T) {
 	model := NewWithMatch(HanziRenderer{}, m)
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	model = updated.(Model)
-	updated, _ = model.Update(BotTickMsg{game: model.game})
+	updated, _ = model.Update(model.botTick())
 	mu := updated.(Model)
 	view := mu.View().Content
 
@@ -2708,7 +2708,7 @@ func TestBotTickDuringHumanDiscardDoesNotAutoDiscard(t *testing.T) {
 	preHandLen := len(m.Hand())
 	prePondLen := len(m.Pond(HumanSeat))
 
-	updated, _ := m.Update(BotTickMsg{game: m.game})
+	updated, _ := m.Update(m.botTick())
 	mu := updated.(Model)
 
 	if got := len(mu.Pond(HumanSeat)); got != prePondLen {
