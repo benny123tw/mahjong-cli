@@ -7,6 +7,7 @@
 //   - keys.go      — Key bindings shown in the action footer
 //   - kan_keys.go  — the K key
 //   - chi_keys.go  — the C key and the menu to choose a chi
+//   - yaku_guide.go — the window that explains the yaku
 //   - endpanel.go  — the reveal panel after each hand
 //   - layout.go    — sizes for each terminal size
 //   - save.go      — the saved match and how to restore it
@@ -95,6 +96,10 @@ type Model struct {
 	// choosingChi replaces the call footer with the menu of chis. The end of the
 	// call window closes it.
 	choosingChi bool
+
+	// guide is the window that explains the yaku. The Y key opens it in place of the
+	// table.
+	guide guide
 
 	// ackText is the feedback on the last key press, shown in the footer.
 	ackText string
@@ -207,8 +212,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg != m.botTick() {
 			return m, nil
 		}
-		if m.pendingTransition != nil {
-			return m, nil // the key press on the panel resumes the loop
+		if m.pendingTransition != nil || m.guide.open {
+			return m, nil // the key press that closes the panel or the guide resumes the loop
 		}
 		return m.handleBotTick()
 	case tea.KeyPressMsg:
@@ -217,11 +222,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// handleKeyPress routes a key to the screen that is showing: the end-of-hand
-// panel, then the final standings, then the game.
+// handleKeyPress routes a key to the screen that is showing: the guide to the yaku,
+// then the end-of-hand panel, then the final standings, then the game.
 func (m Model) handleKeyPress(key string) (tea.Model, tea.Cmd) {
 	if key == "ctrl+c" {
 		return m, tea.Quit
+	}
+	if m.guide.open {
+		return m.handleGuideKey(key)
 	}
 	if m.pendingTransition != nil {
 		m.pendingTransition = nil
@@ -531,6 +539,9 @@ func (m Model) handleKey(key string) Model {
 	case "?":
 		m.peekVisible = !m.peekVisible
 		return m
+	case "y":
+		m.guide.open = true
+		return m
 	case "t":
 		return m.handleTsumo()
 	case "d", "enter":
@@ -689,7 +700,9 @@ func (m Model) RenderCallFooter() string {
 		liveKeyStyle.Render(t.CallPass),
 		liveKeyStyle.Render(t.CallPeek),
 	}
-	return strings.Join(parts, "  ")
+	calls := strings.Join(parts, "  ")
+	// The Y key also works without its label.
+	return m.widestFit(calls+"  "+liveKeyStyle.Render(t.CallYaku), calls)
 }
 
 func (m Model) View() tea.View {
@@ -703,6 +716,8 @@ func (m Model) View() tea.View {
 		body = m.renderEndPanel()
 	case m.match != nil && m.match.IsFinished():
 		body = m.renderStandings()
+	case m.guide.open:
+		body = m.renderGuide()
 	default:
 		body = m.renderLayout()
 	}

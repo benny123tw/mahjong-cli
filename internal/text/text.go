@@ -105,6 +105,7 @@ type Texts struct {
 	KeyTsumo        string
 	KeyKan          string
 	KeyPeek         string
+	KeyYaku         string
 	KeyQuit         string
 	KeyDiscardShort string
 	KeyRiichiShort  string
@@ -119,6 +120,7 @@ type Texts struct {
 	CallRonFuriten string
 	CallPass       string
 	CallPeek       string
+	CallYaku       string
 	ChooseChi      string
 	ChooseChiBack  string
 
@@ -145,6 +147,17 @@ type Texts struct {
 	RiichiNotTenpai    string
 	RiichiNoPoints     string
 	CannotRestore      string
+
+	// The guide to the yaku. A tab has the yaku of one value: 1 han, 2 han, 3 han or
+	// more, and yakuman.
+
+	GuideTitle      string
+	GuideTabs       [4]string
+	GuideHan        string // han
+	GuideOpenHan    string // han, and han of an open hand
+	GuideYakuman    string
+	GuideClosedOnly string // follows the value
+	GuideKeys       string
 
 	// The panel at the end of a hand.
 
@@ -175,6 +188,10 @@ type Texts struct {
 	// YakuNames has the yaku by the name that the engine gives them. English does
 	// not need it, because it uses the same names.
 	YakuNames map[string]string
+
+	// YakuRules says what each yaku needs, by the same names. The guide has room for
+	// two lines. Chinese needs its own line break, because it has no spaces to break at.
+	YakuRules map[string]string
 }
 
 // ByCode returns the language with the code, or nil when there is none.

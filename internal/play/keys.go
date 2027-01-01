@@ -19,6 +19,7 @@ func (m Model) footerKeys() []KeyBinding {
 		{Key: "T", Label: t.KeyTsumo},
 		{Key: "K", Label: t.KeyKan},
 		{Key: "?", Label: t.KeyPeek},
+		{Key: "Y", Label: t.KeyYaku},
 		{Key: "Q", Label: t.KeyQuit},
 	}
 }
@@ -33,6 +34,7 @@ func (m Model) shortFooterKeys() []KeyBinding {
 		{Key: "T", Label: t.KeyTsumoShort},
 		{Key: "K", Label: t.KeyKan},
 		{Key: "?", Label: t.KeyPeek},
+		{Key: "Y", Label: t.KeyYaku},
 		{Key: "Q", Label: t.KeyQuit},
 	}
 }

@@ -432,17 +432,21 @@ func waits(language *text.Texts) string {
 	return start
 }
 
-// TestCardsFitWithWideAmbiguousCharacters runs the two tests around it in a new
+// TestCardsFitWithWideAmbiguousCharacters runs the tests of the screens in a new
 // process, because lipgloss reads the setting only when the program starts.
 func TestCardsFitWithWideAmbiguousCharacters(t *testing.T) {
+	wideTests := []string{
+		"TestPlayLayoutFitsLateInAHand", "TestEndPanelFitsTheTerminal",
+		"TestGuideShowsEveryYakuOnEveryTerminal",
+	}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.v",
-		"-test.run=^(TestPlayLayoutFitsLateInAHand|TestEndPanelFitsTheTerminal)$/HanziRenderer")
+		"-test.run=^("+strings.Join(wideTests, "|")+")$/HanziRenderer")
 	cmd.Env = append(os.Environ(), wideSetting+"=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, name := range []string{"TestPlayLayoutFitsLateInAHand", "TestEndPanelFitsTheTerminal"} {
+	for _, name := range wideTests {
 		if !strings.Contains(string(out), "--- PASS: "+name+"/play.HanziRenderer/64x24/zh-TW") {
 			t.Errorf("%s did not run for the cards", name)
 		}

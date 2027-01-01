@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 2027-01-01.
+Accepted on 2027-01-01. Changed on 2027-01-01: the play screen has a guide to the yaku.
 
 ## Context
 
@@ -19,6 +19,7 @@ All texts on the screens were in English. Players asked for Traditional Chinese.
 - **A language is one value of the struct `text.Texts`**, with one field for each text. A wrong field name does not compile. A test finds a text that is missing, or that has other format verbs than the English one.
 - **The engine has no language.** It answers with codes and errors, and the play screen looks up the text. The engine's names of the yaku are codes too: `yaku.Names` lists them, and a test finds a yaku without a translation.
 - **Yaku have their Chinese names on the Chinese screens**, such as 斷么九, and their romanized names on the English ones.
+- **The rule of a yaku in the guide is a text of the screens**, in `YakuRules`, by the same codes. Its han and its example are in `internal/play`, and a test scores every example with the engine.
 - **A tile in a sentence has its Chinese name, such as 5筒, only when the cards are Chinese too.** With `--ascii` the tiles show codes, so the sentences use the same codes.
 - **`mahjong calc`, `--help`, and the errors on stderr stay in English.**
 
