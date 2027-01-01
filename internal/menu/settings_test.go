@@ -1,6 +1,7 @@
 package menu
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,15 @@ import (
 const (
 	rowChinese = "▸ Tiles        ‹ Chinese ›"
 	rowASCII   = "▸ Tiles        ‹ ASCII ›"
+
+	rowLanguageEnglish = "▸ Language     ‹ English ›"
+	rowLanguageChinese = "▸ 語言         ‹ 繁體中文 ›"
 )
+
+// settingsJSON is the file after a change.
+func settingsJSON(tiles, language string) string {
+	return fmt.Sprintf("{\n  \"tiles\": %q,\n  \"language\": %q\n}", tiles, language)
+}
 
 // writeSettings returns a directory with this settings file, and its path.
 func writeSettings(t *testing.T, content string) (dir, path string) {
@@ -38,8 +47,8 @@ func checkFile(t *testing.T, path, want string) {
 
 func checkRow(t *testing.T, m Model, want string) {
 	t.Helper()
-	if got := line(t, m, text.English.Tiles); got != want {
-		t.Errorf("the row is %q, want %q", got, want)
+	if got := line(t, m, "▸"); got != want {
+		t.Errorf("the selected row is %q, want %q", got, want)
 	}
 }
 
@@ -54,10 +63,10 @@ func TestEveryKeyChangesTheTiles(t *testing.T) {
 
 func TestTheNextMatchUsesTheTiles(t *testing.T) {
 	m, _ := press(t, newMenu(t), "down enter right esc up enter enter")
-	checkMatchTiles(t, m, randomTestSeed, defaultRules, play.ASCIIRenderer{})
+	checkMatchLooks(t, m, randomTestSeed, defaultRules, play.ASCIIRenderer{}, &text.English)
 
 	m, _ = press(t, leave(t, m), "down down enter right esc up enter enter down enter")
-	checkMatchTiles(t, m, randomTestSeed, defaultRules, play.HanziRenderer{})
+	checkMatchLooks(t, m, randomTestSeed, defaultRules, play.HanziRenderer{}, &text.English)
 }
 
 func TestTheTilesAreKeptAfterARestart(t *testing.T) {
@@ -69,27 +78,34 @@ func TestTheTilesAreKeptAfterARestart(t *testing.T) {
 		t.Errorf("the menu writes a file before the player changes something: %v", err)
 	}
 	press(t, m, "right")
-	checkFile(t, path, "{\n  \"tiles\": \"ascii\"\n}")
+	checkFile(t, path, settingsJSON("ascii", "en"))
 
 	m, _ = press(t, newMenuWith(t, store.New(dir)), "down enter")
 	checkRow(t, m, rowASCII)
 	press(t, m, "right")
-	checkFile(t, path, "{\n  \"tiles\": \"chinese\"\n}")
+	checkFile(t, path, settingsJSON("chinese", "en"))
 }
 
 func TestSettingsFiles(t *testing.T) {
+	hanzi, ascii := play.HanziRenderer{}, play.ASCIIRenderer{}
+	english, chinese := &text.English, &text.TraditionalChinese
 	for name, tt := range map[string]struct {
-		content string
-		tiles   play.Renderer
-		damaged bool
+		content  string
+		tiles    play.Renderer
+		language *text.Texts
+		damaged  bool
 	}{
-		"chinese":            {`{"tiles": "chinese"}`, play.HanziRenderer{}, false},
-		"ascii":              {`{"tiles": "ascii"}`, play.ASCIIRenderer{}, false},
-		"no tiles":           {`{"language": "en"}`, play.HanziRenderer{}, false},
-		"unknown tiles":      {`{"tiles": "foo"}`, play.HanziRenderer{}, false},
-		"tiles are a number": {`{"tiles": 1}`, play.HanziRenderer{}, true},
-		"cut off":            {`{"tiles": "ascii"`, play.HanziRenderer{}, true},
-		"empty":              {"", play.HanziRenderer{}, true},
+		"chinese tiles":      {`{"tiles": "chinese"}`, hanzi, english, false},
+		"ascii":              {`{"tiles": "ascii"}`, ascii, english, false},
+		"no settings":        {`{}`, hanzi, english, false},
+		"unknown tiles":      {`{"tiles": "foo", "language": "zh-TW"}`, hanzi, chinese, false},
+		"tiles are a number": {`{"tiles": 1, "language": "zh-TW"}`, hanzi, english, true},
+		"english":            {`{"language": "en"}`, hanzi, english, false},
+		"chinese":            {`{"language": "zh-TW"}`, hanzi, chinese, false},
+		"unknown language":   {`{"tiles": "ascii", "language": "xx"}`, ascii, english, false},
+		"empty language":     {`{"language": ""}`, hanzi, english, false},
+		"cut off":            {`{"tiles": "ascii"`, hanzi, english, true},
+		"empty":              {"", hanzi, english, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, path := writeSettings(t, tt.content)
@@ -100,13 +116,103 @@ func TestSettingsFiles(t *testing.T) {
 			if got := settings.Renderer(); got != tt.tiles {
 				t.Errorf("the tiles are %T, want %T", got, tt.tiles)
 			}
+			if got := settings.Texts(); got != tt.language {
+				t.Errorf("the language is %s, want %s", got.Code, tt.language.Code)
+			}
 
 			// Looking at the settings changes nothing.
-			m, _ := press(t, newMenuWith(t, store.New(dir)), "down enter esc up enter enter")
-			checkMatchTiles(t, m, randomTestSeed, defaultRules, tt.tiles)
+			m, _ := press(
+				t,
+				newMenuWith(t, store.New(dir)),
+				"down enter down up esc up enter enter",
+			)
+			checkMatchLooks(t, m, randomTestSeed, defaultRules, tt.tiles, tt.language)
 			checkFile(t, path, tt.content)
 		})
 	}
+}
+
+func TestEveryKeyChangesTheLanguage(t *testing.T) {
+	for _, key := range []string{"left", "right", "h", "l", "enter"} {
+		m, _ := press(t, newMenu(t), "down enter down")
+		checkRow(t, m, rowLanguageEnglish)
+		m, _ = press(t, m, key)
+		checkRow(t, m, rowLanguageChinese)
+		m, _ = press(t, m, key)
+		checkRow(t, m, rowLanguageEnglish)
+	}
+}
+
+func TestTheLanguageIsKeptAfterARestart(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mahjong-cli")
+	path := filepath.Join(dir, "settings.json")
+	press(t, newMenuWith(t, store.New(dir)), "down enter down right")
+	checkFile(t, path, settingsJSON("chinese", "zh-TW"))
+
+	m, _ := press(t, newMenuWith(t, store.New(dir)), "down enter down")
+	checkRow(t, m, rowLanguageChinese)
+	press(t, m, "right")
+	checkFile(t, path, settingsJSON("chinese", "en"))
+}
+
+func TestAChangeKeepsTheOtherSettingAsItIsInTheFile(t *testing.T) {
+	for _, tt := range []struct{ content, keys, want string }{
+		{`{"tiles": "foo", "language": "en"}`, "down right", settingsJSON("foo", "zh-TW")},
+		{`{"tiles": "ascii", "language": "xx"}`, "right", settingsJSON("chinese", "xx")},
+		{`{"tiles": "ascii", "language": "xx"}`, "down right", settingsJSON("ascii", "zh-TW")},
+	} {
+		dir, path := writeSettings(t, tt.content)
+		press(t, newMenuWith(t, store.New(dir)), "down enter "+tt.keys)
+		checkFile(t, path, tt.want)
+	}
+}
+
+func TestTheNextMatchUsesTheLanguage(t *testing.T) {
+	m, _ := press(t, newMenu(t), "down enter down right esc up enter enter")
+	checkMatchLooks(t, m, randomTestSeed, defaultRules,
+		play.HanziRenderer{}, &text.TraditionalChinese)
+}
+
+// A saved match must not depend on the language.
+func TestContinueInAnotherLanguage(t *testing.T) {
+	for _, languages := range [][2]*text.Texts{
+		{&text.English, &text.TraditionalChinese},
+		{&text.TraditionalChinese, &text.English},
+	} {
+		first, second := languages[0], languages[1]
+		t.Run(first.Code, func(t *testing.T) {
+			dir, _ := writeSettings(t, settingsJSON("chinese", first.Code))
+			m, cmd := press(t, newMenuWith(t, store.New(dir)), "enter enter")
+			for range 4 {
+				m = moveBots(t, m, cmd)
+				m, cmd = decide(t, m)
+			}
+			m = moveBots(t, m, cmd)
+			saved := m.saved
+			if saved.Decisions == "" {
+				t.Fatal("the player did not decide anything")
+			}
+
+			m, _ = press(t, newMenuWith(t, store.New(dir)), "down down enter down right esc up up")
+			if got := line(t, m, "▸"); !strings.Contains(got, second.Continue) {
+				t.Fatalf("%q is selected, want %s", got, second.Continue)
+			}
+			m, _ = press(t, m, "enter")
+			if strings.Contains(shown(m), second.CannotRestore) {
+				t.Errorf("the match went back to the start of the hand:\n%s", shown(m))
+			}
+			line(t, m, second.YourDiscards)
+			got, _ := m.screen.(matchScreen).table.Saved()
+			if got != saved {
+				t.Errorf("the match is %+v, want %+v", got, saved)
+			}
+		})
+	}
+}
+
+func TestTheNoteIsInTheNewLanguage(t *testing.T) {
+	m, _ := press(t, newMenuWith(t, store.Store{}), "down enter down right")
+	line(t, m, text.TraditionalChinese.NotSaved)
 }
 
 func TestAChangeReplacesAFileThatDoesNotCount(t *testing.T) {
@@ -116,7 +222,7 @@ func TestAChangeReplacesAFileThatDoesNotCount(t *testing.T) {
 		checkRow(t, m, rowChinese)
 		m, _ = press(t, m, "right")
 		checkRow(t, m, rowASCII)
-		checkFile(t, path, "{\n  \"tiles\": \"ascii\"\n}")
+		checkFile(t, path, settingsJSON("ascii", "en"))
 	}
 }
 
@@ -153,7 +259,7 @@ func TestFailedWrite(t *testing.T) {
 				t.Error("the note stays after the next key")
 			}
 			m, _ = press(t, m, "up enter enter")
-			checkMatchTiles(t, m, randomTestSeed, defaultRules, play.ASCIIRenderer{})
+			checkMatchLooks(t, m, randomTestSeed, defaultRules, play.ASCIIRenderer{}, &text.English)
 		})
 	}
 }
@@ -172,7 +278,7 @@ func TestTheNoteGoesWhenAWriteWorksAgain(t *testing.T) {
 	if strings.Contains(shown(m), text.English.NotSaved) {
 		t.Error("the note is still there")
 	}
-	checkFile(t, filepath.Join(dir, "settings.json"), "{\n  \"tiles\": \"ascii\"\n}")
+	checkFile(t, filepath.Join(dir, "settings.json"), settingsJSON("ascii", "en"))
 }
 
 func TestEscSelectsSettings(t *testing.T) {

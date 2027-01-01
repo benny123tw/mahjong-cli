@@ -20,7 +20,8 @@ func (m *Model) startMatch(seed int64, rules game.MatchOptions) (screen, tea.Cmd
 		seed = m.randomSeed()
 	}
 	match := game.NewMatchWithOptions(seed, rules)
-	return m.showMatch(play.NewWithMatch(m.settings.Renderer(), match), seed)
+	table := play.NewWithMatch(m.settings.Renderer(), match).WithLanguage(m.texts())
+	return m.showMatch(table, seed)
 }
 
 // continueMatch opens the saved match.

@@ -36,8 +36,8 @@ against three bots. Use --east-only for a match that ends after East 4. Use
 OS-derived seed at startup so the run can be replayed.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		renderer := tileRenderer(cmd)
-		language, err := screenLanguage()
+		settings := playSettings(cmd)
+		language, err := screenLanguage(cmd, settings)
 		if err != nil {
 			return err
 		}
@@ -54,31 +54,44 @@ OS-derived seed at startup so the run can be replayed.`,
 				return err
 			}
 		}
-		m := play.NewWithMatch(renderer, match).WithLanguage(language)
+		m := play.NewWithMatch(tileRenderer(cmd, settings), match).WithLanguage(language)
 		_, err = tea.NewProgram(m).Run()
 		return err
 	},
 }
 
-// tileRenderer returns the tile style of --ascii or --ascii=false, and without
-// the flag the one in the settings.
-func tileRenderer(cmd *cobra.Command) play.Renderer {
-	if cmd.Flags().Changed("ascii") {
-		if flagPlayASCII {
-			return play.ASCIIRenderer{}
-		}
-		return play.HanziRenderer{}
+// playSettings reads the settings of the main menu, unless the flags answer for
+// all of them.
+func playSettings(cmd *cobra.Command) menu.Settings {
+	if cmd.Flags().Changed("ascii") && cmd.Flags().Changed("lang") {
+		return menu.Settings{}
 	}
 	files, _ := store.Default() // without a directory there are no settings
 	settings, err := menu.LoadSettings(files)
 	if err != nil {
 		fmt.Fprintln(cmd.ErrOrStderr(), "Using the default settings:", err)
 	}
-	return settings.Renderer()
+	return settings
 }
 
-// screenLanguage returns the language of --lang.
-func screenLanguage() (*text.Texts, error) {
+// tileRenderer returns the tile style of --ascii or --ascii=false, and without
+// the flag the one in the settings.
+func tileRenderer(cmd *cobra.Command, settings menu.Settings) play.Renderer {
+	switch {
+	case !cmd.Flags().Changed("ascii"):
+		return settings.Renderer()
+	case flagPlayASCII:
+		return play.ASCIIRenderer{}
+	}
+	return play.HanziRenderer{}
+}
+
+// screenLanguage returns the language of --lang, and without the flag the one in
+// the settings.
+func screenLanguage(cmd *cobra.Command, settings menu.Settings) (*text.Texts, error) {
+	if !cmd.Flags().Changed("lang") {
+		return settings.Texts(), nil
+	}
 	if language := text.ByCode(flagPlayLang); language != nil {
 		return language, nil
 	}
@@ -200,6 +213,6 @@ func init() {
 	playCmd.Flags().
 		StringVar(&flagPlayDemoEnd, "demo-end", "", "Boot directly into the end-of-hand reveal panel for demo/inspection. One of: ron, tsumo, chankan, ryuukyoku.")
 	playCmd.Flags().
-		StringVar(&flagPlayLang, "lang", text.English.Code, "Language of the screens. One of: "+languageCodes()+".")
+		StringVar(&flagPlayLang, "lang", "", "Language of the screens. One of: "+languageCodes()+". Default is the language in the settings.")
 	rootCmd.AddCommand(playCmd)
 }
