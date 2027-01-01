@@ -6,3 +6,6 @@
 
 # OS / editor cruft
 .DS_Store
+
+# Working plan, not part of a change
+/plan.md
