@@ -420,8 +420,8 @@ func TestThirteenWaitsFit(t *testing.T) {
 			m.cursor = 13
 			screen := wantFit(t, m.renderLayout(), size)
 			wantShown(t, screen, m.tileNames(tiles(t, "19m19p19s1234567z")), 1)
-			wantShown(t, screen, fmt.Sprintf(
-				size.language.Afterwards, m.tileName(tile.Tile{ID: tile.M5, Red: true})), 1)
+			after := fmt.Sprintf(size.language.Afterwards, m.tileName(tile.NewRed(tile.M5)))
+			wantShown(t, screen, after, 1)
 		})
 	}
 }
