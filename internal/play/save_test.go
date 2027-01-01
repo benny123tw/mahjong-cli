@@ -7,10 +7,9 @@ import (
 	"sync"
 	"testing"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
+	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
 // position describes the match on the screen. A restored match must have the
@@ -58,7 +57,7 @@ func saveAndRestore(t *testing.T, m Model) (Model, SavedMatch) {
 			loaded.HandIndex != m.match.HandIndex()) {
 		t.Fatalf("the save describes another match than\n%s\n%s", position(m), data)
 	}
-	restored, exact, err := Restore(HanziRenderer{}, loaded)
+	restored, exact, err := Restore(HanziRenderer{}, &text.English, loaded)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +263,7 @@ func TestRestoreShowsTheEndOfTheHand(t *testing.T) {
 	if !byBot {
 		t.Fatal("the hand did not end with the move of a bot")
 	}
-	restored, exact, err := Restore(HanziRenderer{}, last)
+	restored, exact, err := Restore(HanziRenderer{}, &text.English, last)
 	if !exact || err != nil {
 		t.Fatalf("exact = %v, error = %v", exact, err)
 	}
@@ -273,7 +272,7 @@ func TestRestoreShowsTheEndOfTheHand(t *testing.T) {
 	}
 
 	last.Decisions += " pass" // is illegal after the end
-	if _, exact, err := Restore(HanziRenderer{}, last); exact || err != nil {
+	if _, exact, err := Restore(HanziRenderer{}, &text.English, last); exact || err != nil {
 		t.Errorf("exact = %v, error = %v, want the start of the hand", exact, err)
 	}
 }
@@ -315,7 +314,7 @@ func TestRestoreGoesBackToTheStartOfTheHand(t *testing.T) {
 			if damage(&s); s == saved {
 				t.Fatal("nothing is damaged")
 			}
-			restored, exact, err := Restore(HanziRenderer{}, s)
+			restored, exact, err := Restore(HanziRenderer{}, &text.English, s)
 			if err != nil || exact {
 				t.Fatalf("exact = %v, error = %v, want the start of the hand", exact, err)
 			}
@@ -330,25 +329,26 @@ func TestRestoreGoesBackToTheStartOfTheHand(t *testing.T) {
 }
 
 func TestTheScreenSaysThatTheHandStartsAgain(t *testing.T) {
-	const message = "[cannot restore the position — the hand starts again]"
 	for name, seed := range map[string]int64{"discard": 4, "call": 169} {
 		for _, size := range screenSizes {
 			t.Run(name+"/"+size.String(), func(t *testing.T) {
 				saved := NewWithMatch(size.renderer, game.NewMatch(seed)).saved
 				saved.Checksum = "1"
-				m, _, err := Restore(size.renderer, saved)
+				m, _, err := Restore(size.renderer, size.language, saved)
 				if err != nil {
 					t.Fatal(err)
 				}
 				if got := m.RenderCallFooter() != ""; got != (name == "call") {
 					t.Fatalf("a tile is open for claims: %v", got)
 				}
-				updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
-				m = updated.(Model)
+				m = resize(m, size.width, size.height)
 				if m.Init() != nil {
 					t.Error("the bots move and clear the message")
 				}
-				wantShown(t, wantFit(t, m.View().Content, size), message, 1)
+				message := "[" + size.language.CannotRestore + "]"
+				screen := wantFit(t, m.View().Content, size)
+				wantShown(t, screen, message, 1)
+				wantShown(t, screen, size.language.YourDiscards, 1)
 				if m = pressKey(t, m, "left"); m.ackText != "" {
 					t.Error("the message stays after the next key")
 				}
@@ -370,7 +370,7 @@ func TestRestoreNoticesOtherMovesOfTheBots(t *testing.T) {
 		t.Fatal(err)
 	}
 	m = m.skipBots()
-	if _, exact, err := Restore(HanziRenderer{}, m.saved); exact || err != nil {
+	if _, exact, err := Restore(HanziRenderer{}, &text.English, m.saved); exact || err != nil {
 		t.Errorf("exact = %v, error = %v, want the start of the hand", exact, err)
 	}
 }
@@ -409,7 +409,12 @@ func TestRestoreRefusesOtherFiles(t *testing.T) {
 	for name, s := range map[string]SavedMatch{
 		"empty": {}, "newer version": newer, "no such hand": noHand,
 	} {
-		if _, _, err := Restore(HanziRenderer{}, s); err == nil || s.Validate() == nil {
+		if _, _, err := Restore(
+			HanziRenderer{},
+			&text.English,
+			s,
+		); err == nil ||
+			s.Validate() == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}
@@ -462,7 +467,7 @@ func FuzzRestore(f *testing.F) {
 			return
 		}
 		s.Options.Akadora = true // checkTiles counts the red fives
-		m, _, err := Restore(HanziRenderer{}, s)
+		m, _, err := Restore(HanziRenderer{}, &text.English, s)
 		if err != nil {
 			return
 		}

@@ -2,7 +2,6 @@ package game
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
@@ -206,15 +205,15 @@ func (g *Game) validateRiichi(s Seat, index int) error {
 	h.Concealed = slices.Delete(h.Concealed, index, index+1)
 	switch {
 	case g.riichiDeclared[s]:
-		return fmt.Errorf("%w: already declared", ErrIllegalRiichi)
+		return ErrRiichiTwice
 	case h.Open:
-		return fmt.Errorf("%w: hand is open", ErrIllegalRiichi)
+		return ErrRiichiOpenHand
 	case g.wall.LiveRemaining() < 4:
-		return fmt.Errorf("%w: wall has <4 tiles", ErrIllegalRiichi)
+		return ErrRiichiShortWall
 	case !h.IsTenpai():
-		return fmt.Errorf("%w: hand not tenpai", ErrIllegalRiichi)
+		return ErrRiichiNotTenpai
 	case g.scores[s] < 1000:
-		return fmt.Errorf("%w: insufficient funds", ErrIllegalRiichi)
+		return ErrRiichiNoPoints
 	}
 	return nil
 }

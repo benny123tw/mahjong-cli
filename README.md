@@ -73,6 +73,7 @@ mahjong play --seed 42       # deterministic shuffle (printed at startup)
 mahjong play --ascii         # tiles as boxes with codes (5p), not Chinese characters
 mahjong play --no-akadora    # disable red fives
 mahjong play --east-only     # short match that ends after East 4
+mahjong play --lang zh-TW    # the screens in Traditional Chinese (default: en)
 mahjong play --demo-end ron  # boot directly into the end-of-hand reveal panel
                              # (useful for inspecting the win/draw display)
 ```
@@ -136,7 +137,7 @@ internal/menu/             # Bubble Tea TUI: main menu, new game, settings, save
 internal/play/             # Bubble Tea TUI: model, render, keys, end panel
 internal/game/             # state machine, match progression, payouts, kan flow
 internal/store/            # settings and the saved match, as JSON files
-internal/text/             # all texts of the menu and the play screen
+internal/text/             # all texts of the menu and the play screen, one file per language
 internal/riichi/
   ├── tile/                # tile types, parser, sort
   ├── hand/                # decomposition, shanten, machi

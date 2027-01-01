@@ -25,7 +25,7 @@ func (m *Model) startMatch(seed int64, rules game.MatchOptions) (screen, tea.Cmd
 
 // continueMatch opens the saved match.
 func (m *Model) continueMatch() (screen, tea.Cmd) {
-	table, _, err := play.Restore(m.settings.Renderer(), m.saved)
+	table, _, err := play.Restore(m.settings.Renderer(), m.texts(), m.saved)
 	if err != nil {
 		return openMainMenu(*m), nil // not possible, because loadMatch checks the save
 	}

@@ -36,6 +36,53 @@ type Match struct {
 	IsYakuman bool
 }
 
+// Names lists the Name of every yaku, so that a translation can be checked for
+// missing ones.
+var Names = []string{
+	"Riichi",
+	"Double riichi",
+	"Ippatsu",
+	"Menzen tsumo",
+	"Pinfu",
+	"Tanyao",
+	"Iipeikou",
+	"Yakuhai (round wind)",
+	"Yakuhai (seat wind)",
+	"Yakuhai (Haku)",
+	"Yakuhai (Hatsu)",
+	"Yakuhai (Chun)",
+	"Haitei raoyue",
+	"Houtei raoyui",
+	"Rinshan kaihou",
+	"Chankan",
+	"Chiitoitsu",
+	"Toitoi",
+	"Sanankou",
+	"Sankantsu",
+	"Sanshoku doujun",
+	"Sanshoku doukou",
+	"Ittsuu",
+	"Chanta",
+	"Honroutou",
+	"Shousangen",
+	"Ryanpeikou",
+	"Junchan",
+	"Honitsu",
+	"Chinitsu",
+	"Kokushi musou",
+	"Suuankou",
+	"Suukantsu",
+	"Daisangen",
+	"Shousuushii",
+	"Daisuushii",
+	"Tsuuiisou",
+	"Ryuuiisou",
+	"Chinroutou",
+	"Chuuren poutou",
+	"Tenhou",
+	"Chiihou",
+}
+
 type Detector func(d hand.Decomposition, h hand.Hand, ctx Context) []Match
 
 func Detectors() []Detector {

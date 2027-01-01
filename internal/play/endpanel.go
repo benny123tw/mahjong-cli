@@ -56,7 +56,7 @@ func (m Model) renderWinPanel(
 	hands := m.renderRevealRows(winner, loser, winTile, m.isChankan())
 	rows := []string{labelStyle.Render(formatYakuList(m.texts(), result, m.screenWidth()))}
 	if ura := m.game.UradoraIndicators(winner); len(ura) > 0 {
-		rows = append(rows, labelStyle.Render(fmt.Sprintf(m.texts().UraDora, tileNames(ura))))
+		rows = append(rows, labelStyle.Render(fmt.Sprintf(m.texts().UraDora, m.tileNames(ura))))
 	}
 	rows = append(rows, labelStyle.Render(formatTotals(m.texts(), result)))
 	rows = append(rows, labelStyle.Render(m.deltasRow(
@@ -113,7 +113,7 @@ func (m Model) formatWinHeader(
 	loser *game.Seat,
 	winTile tile.Tile,
 ) string {
-	t, name, tileName := m.texts(), m.playerName(winner), winTile.String()
+	t, name, tileName := m.texts(), m.playerName(winner), m.tileName(winTile)
 	switch {
 	case loser == nil:
 		return fmt.Sprintf(t.Tsumo, name, tileName)
@@ -224,10 +224,11 @@ func formatYakuList(t *text.Texts, r *calc.Result, width int) string {
 	}
 	var parts []string
 	for _, y := range r.YakuMatches {
+		name := t.YakuName(y.Name)
 		if r.Award.Tier == score.TierYakuman {
-			parts = append(parts, y.Name)
+			parts = append(parts, name)
 		} else {
-			parts = append(parts, fmt.Sprintf("%s %d", y.Name, y.Han))
+			parts = append(parts, fmt.Sprintf("%s %d", name, y.Han))
 		}
 	}
 	if r.DoraHan > 0 {

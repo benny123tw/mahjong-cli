@@ -87,14 +87,20 @@ func TestSideLabelsStayOnOneRow(t *testing.T) {
 	for _, size := range screenSizes {
 		for index, want := range windsByHand {
 			t.Run(size.String()+"/"+want.hand, func(t *testing.T) {
-				m := resize(tableInHand(t, size.renderer, index), size.width, size.height)
+				m := size.show(tableInHand(t, size.renderer, index))
 				sideW, _ := m.zones()
 				for _, side := range []struct {
 					label, place, wind string
 					room               int
 				}{
-					{m.renderKamichaColumn(), "Kamicha", want.kamicha, sideW - 1}, // and a gap
-					{m.renderShimochaColumn(), "Shimocha", want.shimocha, sideW},
+					{ // with a gap to the centre
+						m.renderKamichaColumn(), size.language.Kamicha,
+						m.windName(game.SeatEast), sideW - 1,
+					},
+					{
+						m.renderShimochaColumn(), size.language.Shimocha,
+						m.windName(game.SeatWest), sideW,
+					},
 				} {
 					label, _, _ := strings.Cut(plain(side.label), "\n")
 					for _, text := range []string{side.place, side.wind, "25000"} {

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
@@ -20,26 +19,35 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
+// screenSize is a terminal and what the screen looks like in it.
 type screenSize struct {
 	renderer      Renderer
 	width, height int
+	language      *text.Texts
 }
 
 func (s screenSize) String() string {
-	return fmt.Sprintf("%T/%dx%d", s.renderer, s.width, s.height)
+	return fmt.Sprintf("%T/%dx%d/%s", s.renderer, s.width, s.height, s.language.Code)
 }
 
-// screenSizes has the smallest terminal of each tier.
-var screenSizes = []screenSize{
-	{HanziRenderer{}, 64, 24},
-	{ASCIIRenderer{}, 64, 24},
-	{HanziRenderer{}, 80, 24},
-	{ASCIIRenderer{}, 80, 24},
-	{HanziRenderer{}, 100, 30},
-	{ASCIIRenderer{}, 100, 30},
-	{HanziRenderer{}, 120, 36},
-	{ASCIIRenderer{}, 120, 36},
+// show returns the model in this terminal.
+func (s screenSize) show(m Model) Model {
+	m.renderer = s.renderer
+	return resize(m.WithLanguage(s.language), s.width, s.height)
 }
+
+// screenSizes has the smallest terminal of each tier, in both tile styles and in
+// every language.
+var screenSizes = func() (sizes []screenSize) {
+	for _, tier := range tiers {
+		for _, renderer := range renderers {
+			for _, language := range text.Languages {
+				sizes = append(sizes, screenSize{renderer, tier.minWidth, tier.minHeight, language})
+			}
+		}
+	}
+	return sizes
+}()
 
 // fitCase is a full table on a screen. The names of the seats have different
 // lengths in each hand.
@@ -252,17 +260,17 @@ func TestCentreKeepsAGapBeforeTheRightSeat(t *testing.T) {
 				}
 			}
 			g.SetTestRiichiDeclared(HumanSeat, true)
-			m := NewWithMatch(size.renderer, gm)
-			updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
-			m = updated.(Model)
+			m := size.show(NewWithMatch(size.renderer, gm))
 			centre := ansiStyle.ReplaceAllString(m.renderCentreInfo(), "")
 			_, width := m.zones()
+			dora, _, _ := strings.Cut(size.language.Centre.Dora, "%")
+			dora = strings.TrimRight(dora, ": ")
 			for line := range strings.SplitSeq(centre, "\n") {
 				if w := lipgloss.Width(line); w != width || !strings.HasSuffix(line, " ") {
 					t.Errorf("%d of %d columns, without a gap at the end: %q", w, width, line)
 				}
 			}
-			for _, want := range []string{"South 1", "25000", "Dora"} {
+			for _, want := range []string{size.language.Hands[4], "25000", dora} {
 				wantShown(t, centre, want, 1)
 			}
 		})
@@ -274,6 +282,7 @@ func TestPlayLayoutFitsLateInAHand(t *testing.T) {
 	hand := tiles(t, "1112223334447z6z")
 	for _, c := range fitCases(t) {
 		t.Run(c.String(), func(t *testing.T) {
+			t.Parallel()
 			size, name := c.screenSize, c.melds
 			m := tableInHand(t, size.renderer, c.hand)
 			g := m.game
@@ -290,21 +299,20 @@ func TestPlayLayoutFitsLateInAHand(t *testing.T) {
 			held := hand[3*len(melds):]
 			g.SetTestHand(HumanSeat, held)
 			g.SetTestState(game.StateAwaitingDiscard{Player: HumanSeat})
-			updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
-			m = updated.(Model)
+			m = size.show(m)
 			wantFit(t, m.renderLayout(), size)
 
 			// The footer is three rows high with a message and the waits.
 			m = pressKey(t, m, "?")
-			m.ackText = "discard: only the drawn tile after riichi"
+			m.ackText = size.language.DiscardOnlyDrawn
 			screen := wantFit(t, m.renderLayout(), size)
 			wantShown(t, screen, "25000", 5) // the status line and four seats
-			wantShown(t, screen, "+1 earlier", 4)
-			wantShown(t, screen, "Quit", 1)
-			wantShown(t, screen, "Wait:", 1)
+			wantShown(t, screen, fmt.Sprintf(size.language.Earlier, 1), 4)
+			wantShown(t, screen, size.language.KeyQuit, 1)
+			wantShown(t, screen, waits(size.language), 1)
 			wantShown(t, screen, m.ackText, 1)
 			if name == "closed" {
-				wantShown(t, screen, ansiStyle.ReplaceAllString(m.badge("riichi"), ""), 4)
+				wantShown(t, screen, plain(m.badge(size.language.Riichi)), 4)
 			}
 			for x, n := range countTiles(held) {
 				if got := len(handTiles(screen, size.renderer, x)); got != n {
@@ -329,6 +337,101 @@ func TestPlayLayoutFitsLateInAHand(t *testing.T) {
 	}
 }
 
+// TestTableFitsWithFiveDoraIndicators covers the longest status line and the
+// highest centre. One seat has all four kans, and the others have open melds.
+func TestTableFitsWithFiveDoraIndicators(t *testing.T) {
+	sets := meldSets(t, game.SeatEast)
+	pon := sets["1 pon"][0]
+	others := map[string][]game.Meld{
+		"closed": nil, "2 melds": sets["2 melds"], "3 melds": append(sets["2 melds"], pon),
+	}
+	for _, size := range screenSizes {
+		for name, melds := range others {
+			for _, owner := range []game.Seat{HumanSeat, game.SeatNorth} {
+				t.Run(fmt.Sprintf("%s/%s/%d", size, name, owner), func(t *testing.T) {
+					t.Parallel()
+					m := size.show(NewWithMatch(size.renderer, fourKans(t, owner, melds)))
+					m.peekVisible = true
+					m.ackText = size.language.DiscardOnlyDrawn
+					screen := wantFit(t, m.renderLayout(), size)
+
+					indicators := m.game.DoraIndicators()
+					if len(indicators) != 5 {
+						t.Errorf("%d dora indicators, want 5", len(indicators))
+					}
+					status, _, _ := strings.Cut(screen, "\n")
+					for _, want := range []string{
+						size.language.Hands[7], "12", m.tileNames(indicators), "25000",
+					} {
+						wantShown(t, status, want, 1)
+					}
+					wantShown(t, screen, waits(size.language), 1)
+					if t.Failed() {
+						t.Log("\n" + screen)
+					}
+				})
+			}
+		}
+	}
+}
+
+// fourKans returns a match late in South 4. The owner has four kans, and the
+// other opponents have the melds.
+func fourKans(t *testing.T, owner game.Seat, melds []game.Meld) *game.Match {
+	t.Helper()
+	gm := game.NewMatch(7)
+	gm.SetTestHandIndex(7)
+	gm.SetTestHonba(12)
+	gm.SetTestRiichiSticks(4)
+	g := gm.CurrentGame()
+	g.SetTestHand(HumanSeat, tiles(t, "1112223334447z"))
+	for s := range game.Seat(4) {
+		g.SetTestPond(s, tiles(t, "123456789m1234p"))
+		if s == owner || s == HumanSeat {
+			continue
+		}
+		g.SetTestHand(s, tiles(t, noten)[3*len(melds):])
+		g.SetTestRiichiDeclared(s, len(melds) == 0)
+		for _, meld := range melds {
+			g.SetTestMeld(s, meld)
+		}
+	}
+	g.SetTestState(game.StateAwaitingDiscard{Player: owner})
+	for _, four := range []string{"6666m", "7777m", "8888m", "9999m"} {
+		kan := tiles(t, four)
+		g.SetTestHand(owner, append(kan, tile.New(tile.EastWind)))
+		if _, err := g.Step(game.InputDeclareAnkan{TileID: kan[0].ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return gm
+}
+
+// TestThirteenWaitsFit covers the longest line with waits.
+func TestThirteenWaitsFit(t *testing.T) {
+	for _, size := range screenSizes {
+		t.Run(size.String(), func(t *testing.T) {
+			m, g := newTable(t)
+			g.SetTestHand(HumanSeat, tiles(t, "19m19p19s1234567z0m"))
+			g.SetTestState(game.StateAwaitingDiscard{Player: HumanSeat})
+			m.renderer = size.renderer
+			m = size.show(m)
+			m.peekVisible = true
+			m.cursor = 13
+			screen := wantFit(t, m.renderLayout(), size)
+			wantShown(t, screen, m.tileNames(tiles(t, "19m19p19s1234567z")), 1)
+			after := fmt.Sprintf(size.language.Afterwards, m.tileName(tile.NewRed(tile.M5)))
+			wantShown(t, screen, after, 1)
+		})
+	}
+}
+
+// waits returns the start of the line with the waits.
+func waits(language *text.Texts) string {
+	start, _, _ := strings.Cut(language.Waits, "%")
+	return start
+}
+
 // TestCardsFitWithWideAmbiguousCharacters runs the two tests around it in a new
 // process, because lipgloss reads the setting only when the program starts.
 func TestCardsFitWithWideAmbiguousCharacters(t *testing.T) {
@@ -340,7 +443,7 @@ func TestCardsFitWithWideAmbiguousCharacters(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	for _, name := range []string{"TestPlayLayoutFitsLateInAHand", "TestEndPanelFitsTheTerminal"} {
-		if !strings.Contains(string(out), "--- PASS: "+name+"/play.HanziRenderer/64x24") {
+		if !strings.Contains(string(out), "--- PASS: "+name+"/play.HanziRenderer/64x24/zh-TW") {
 			t.Errorf("%s did not run for the cards", name)
 		}
 	}
@@ -354,7 +457,7 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 			{Name: "Ippatsu", Han: 1},
 			{Name: "Pinfu", Han: 1},
 			{Name: "Iipeikou", Han: 1},
-			{Name: "Sanshoku Doujun", Han: 2},
+			{Name: "Sanshoku doujun", Han: 2},
 		},
 		DoraHan: 4, Han: 10, Fu: 30,
 		Award: score.Compute(10, 30, false, false, false),
@@ -372,6 +475,7 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 	for _, c := range fitCases(t) {
 		for kind, outcome := range outcomes {
 			t.Run(c.String()+"/"+kind, func(t *testing.T) {
+				t.Parallel()
 				size, name := c.screenSize, c.melds
 				gm := game.NewMatch(7)
 				gm.SetTestHandIndex(c.hand)
@@ -390,14 +494,11 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 				}
 				g.SetTestRiichiDeclared(game.SeatSouth, true) // for the ura-dora line
 				g.SetTestState(game.StateRoundOver{Outcome: outcome})
-				m := NewWithMatch(size.renderer, gm)
-				updated, _ := m.Update(
-					tea.WindowSizeMsg{Width: size.width, Height: size.height},
-				)
-				screen := wantFit(t, updated.(Model).renderEndPanel(), size)
+				m := size.show(NewWithMatch(size.renderer, gm))
+				screen := wantFit(t, m.renderEndPanel(), size)
 
-				wantShown(t, screen, text.English.AnyKey, 1)
-				m = updated.(Model)
+				texts := size.language
+				wantShown(t, screen, texts.AnyKey, 1)
 				for s := range game.Seat(4) {
 					wantShown(t, screen, m.windName(s), 2) // the hand and the points
 					points := fmt.Sprintf(
@@ -407,7 +508,7 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 					)
 					wantShown(t, screen, points, 1)
 				}
-				wantShown(t, screen, text.English.You, 2)
+				wantShown(t, screen, texts.You, 2)
 				for x, n := range countTiles(concealed[3*len(melds):]) {
 					n *= 4
 					if x == win && kind != "ryuukyoku" {
@@ -419,16 +520,17 @@ func TestEndPanelFitsTheTerminal(t *testing.T) {
 				}
 				wantFives(t, screen, size.renderer, 4*fives(melds))
 				if kind == "ryuukyoku" {
-					wantShown(t, screen, "tenpai", 2)
-					wantShown(t, screen, "noten", 2)
+					wantShown(t, screen, texts.Tenpai, 2)
+					wantShown(t, screen, texts.Noten, 2)
 				} else {
-					wantShown(t, "\n"+screen, "\nWIN ", 1)
-					wantShown(t, screen, "Ura-dora: ", 1)
-					wantShown(t, screen, "Han 10 · Fu 30 · Base", 1)
+					wantShown(t, "\n"+screen, "\n"+texts.Win+" ", 1)
+					ura := g.UradoraIndicators(game.SeatSouth)
+					wantShown(t, screen, fmt.Sprintf(texts.UraDora, m.tileNames(ura)), 1)
+					wantShown(t, screen, fmt.Sprintf(texts.Totals, 10, 30, 4000), 1)
 					for _, y := range result.YakuMatches {
-						wantShown(t, strings.Join(strings.Fields(screen), " "), y.Name, 1)
+						wantShown(t, screen, fmt.Sprintf("%s %d", texts.YakuName(y.Name), y.Han), 1)
 					}
-					wantShown(t, screen, "Dora 4", 1)
+					wantShown(t, screen, fmt.Sprintf(texts.Dora, 4), 1)
 				}
 				if t.Failed() {
 					t.Log("\n" + screen)

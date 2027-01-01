@@ -22,7 +22,7 @@ cmd -> internal/menu -> internal/play -> internal/game -> internal/riichi/{calc,
 - `internal/play` draws the game and turns key presses into engine inputs. It does not know the menu.
 - `internal/menu` starts a match and shows the play screen inside its own program. It also owns the saved match and the settings, and `cmd` reads the settings through it.
 - `internal/store` reads and writes files, and does not know what they hold. Only `cmd` and `internal/menu` import it, so the engine and the play screen never touch a file.
-- `internal/text` holds the texts of the screens, and imports no other package. `internal/menu` and `internal/play` take their texts from it. The engine does not know it, and answers with codes and errors.
+- `internal/text` holds the texts of the screens, and imports no other package. `internal/menu` and `internal/play` take their texts from it. The engine does not know it, and answers with codes and errors. See [0014](0014-screens-have-languages.md).
 - The engine and the TUI are under `internal/`, so other modules cannot import them.
 
 We rejected game state inside the Bubble Tea model, because the rules would be harder to test and could not run on a server. We rejected a public `pkg/` API, because the API is still changing.

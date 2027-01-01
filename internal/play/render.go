@@ -2,6 +2,7 @@ package play
 
 import (
 	"image/color"
+	"strconv"
 
 	"charm.land/lipgloss/v2"
 
@@ -84,6 +85,19 @@ func hanziFace(t tile.Tile, card lipgloss.Style) (top, bottom, small string) {
 	return number.Render(hanziNumbers[t.Rank()-1]) + blank,
 		suitName + blank,
 		number.Render(string('0'+rune(t.Rank()))) + suitName
+}
+
+// hanziName returns the name of a tile with the characters of its card, such as
+// 5筒, 赤5筒, or 東.
+func hanziName(t tile.Tile) string {
+	if t.IsHonor() {
+		return hanziHonors[t.Rank()-1].name
+	}
+	name := strconv.Itoa(int(t.Rank())) + hanziSuits[t.Suit()].name
+	if t.Red {
+		return "赤" + name
+	}
+	return name
 }
 
 // cardMarks returns the left edges of a card and the face-down tile. Terminals

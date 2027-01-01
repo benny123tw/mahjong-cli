@@ -13,6 +13,7 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/play"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
+	"github.com/benny123tw/mahjong-cli/internal/text"
 )
 
 func TestDemoEndShowsALegalResult(t *testing.T) {
@@ -147,7 +148,7 @@ func styleFor(t *testing.T, args string) (tiles play.Renderer, stderr string) {
 func resetPlayFlags(t *testing.T) {
 	t.Helper()
 	t.Cleanup(func() {
-		for _, name := range []string{"ascii", "seed", "demo-end"} {
+		for _, name := range []string{"ascii", "seed", "demo-end", "lang"} {
 			f := playCmd.Flags().Lookup(name)
 			_ = f.Value.Set(f.DefValue)
 			f.Changed = false
@@ -179,6 +180,33 @@ func TestTheASCIIFlagWinsOverTheSettings(t *testing.T) {
 				t.Errorf("stderr = %q, want a line: %v", stderr, tt.warns)
 			}
 		})
+	}
+}
+
+func TestTheLangFlagSetsTheLanguage(t *testing.T) {
+	for args, want := range map[string]*text.Texts{
+		"":             &text.English,
+		"--lang en":    &text.English,
+		"--lang zh-TW": &text.TraditionalChinese,
+	} {
+		t.Run(args, func(t *testing.T) {
+			resetPlayFlags(t)
+			if err := playCmd.ParseFlags(strings.Fields(args)); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := screenLanguage(); got != want || err != nil {
+				t.Errorf("language = %v, %v, want %s", got, err, want.Name)
+			}
+		})
+	}
+}
+
+func TestAnUnknownLanguageStopsPlay(t *testing.T) {
+	resetPlayFlags(t)
+	tempSettings(t)
+	stdout, _, err := runWithArgs(t, []string{"play", "--lang", "xx"})
+	if err == nil || !strings.Contains(err.Error(), "en, zh-TW") || stdout != "" {
+		t.Errorf("error = %v and stdout = %q, want the languages and nothing", err, stdout)
 	}
 }
 

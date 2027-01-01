@@ -14,7 +14,7 @@ import (
 
 // spareColumns makes a terminal wider than the smallest one of its tier. A screen
 // that fills the width is not centred.
-const spareColumns = 6
+const spareColumns = 5
 
 // theOnly returns the place of a tile that has to be on the screen once.
 func theOnly(t *testing.T, x tile.Tile, found []place) place {
@@ -55,7 +55,7 @@ func TestEndPanelHandsStartInOneColumn(t *testing.T) {
 						append(tiles(t, "111222333444s"), first[HumanSeat], win),
 					)
 				}
-				m = resize(endHand(t, m, outcome), size.width+spareColumns, size.height)
+				m = resize(size.show(endHand(t, m, outcome)), size.width+spareColumns, size.height)
 				if w := lipgloss.Width(m.renderEndPanel()); w >= m.width {
 					t.Fatalf("the panel is %d columns wide and is not centred in %d", w, m.width)
 				}
@@ -71,8 +71,13 @@ func TestEndPanelHandsStartInOneColumn(t *testing.T) {
 							m.windName(s), got, want)
 					}
 				}
-				if n := strings.Count(screen, "[W]"); n != 1 {
-					t.Errorf("[W] is on the screen %d times, want 1 for the tile from West", n)
+				marker := "[" + size.language.WindMarks[2] + "]"
+				if n := strings.Count(screen, marker); n != 1 {
+					t.Errorf(
+						"%s is on the screen %d times, want 1 for the tile from West",
+						marker,
+						n,
+					)
 				}
 				if t.Failed() {
 					t.Log("\n" + screen)
@@ -94,7 +99,7 @@ func TestEndPanelKeepsCardHandsApart(t *testing.T) {
 			for s := range game.Seat(4) {
 				m.game.SetTestHand(s, append(tiles(t, "111222333444s"), first[s]))
 			}
-			m = resize(endHand(t, m, game.OutcomeRyuukyoku{}), size.width, size.height)
+			m = size.show(endHand(t, m, game.OutcomeRyuukyoku{}))
 			screen := m.View().Content
 			row := func(s game.Seat) int {
 				return theOnly(t, first[s], handTiles(screen, size.renderer, first[s])).row
@@ -129,7 +134,7 @@ func TestRowsOfAPondStartInOneColumn(t *testing.T) {
 				m.game.SetTestPond(s, pond)
 			}
 			// The tight form has one row. One more line keeps the smallest terminals out of it.
-			m = resize(m, size.width+spareColumns, size.height+1)
+			m = resize(size.show(m), size.width+spareColumns, size.height+1)
 			if w := lipgloss.Width(m.renderLayout()); w >= m.width {
 				t.Fatalf("the table is %d columns wide and is not centred in %d", w, m.width)
 			}
