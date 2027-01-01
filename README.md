@@ -72,7 +72,7 @@ the saved match.
 ```sh
 mahjong play                 # play a hanchan against three bots
 mahjong play --seed 42       # deterministic shuffle (printed at startup)
-mahjong play --ascii         # tiles as boxes with codes (5p), not Chinese characters
+mahjong play --ascii         # codes on the tiles (5p), not Chinese characters
 mahjong play --no-akadora    # disable red fives
 mahjong play --east-only     # short match that ends after East 4
 mahjong play --lang zh-TW    # the screens in Traditional Chinese, or in English with en
@@ -85,8 +85,13 @@ settings of the main menu. `--ascii=false` gives you Chinese characters for one 
 
 `--demo-end` accepts: `ron`, `tsumo`, `chankan`, `ryuukyoku`.
 
-The tiles are Chinese characters, such as 五 over 萬 for the five of man. A red
-five is red and underlined. The terminal needs at least 64 columns and 24 rows.
+The tiles have Chinese characters, such as 五 over 萬 for the five of man. A red
+five is red and underlined. The selected tile lies one row higher than the others.
+
+The terminal needs at least 64 columns and 24 rows. From 80 columns, the table also
+shows the hands at the sides, and from 118 columns a panel with the dora, the points,
+and the last moves. From 36 rows, the tiles in the ponds have a front edge. The screen
+works with all colors, with 256 or 16, and without any (`NO_COLOR=1`).
 
 ### Keymap (during play)
 
@@ -105,13 +110,14 @@ five is red and underlined. The terminal needs at least 64 columns and 24 rows.
 | `Y`       | Yaku — open or close the guide to the yaku                                        |
 | `Q`       | Quit, or go back to the main menu                                                 |
 | `Enter`   | Continue after the end of a hand                                                  |
+| `V`       | Hands — show the hands of the others at the end, when they do not fit at once     |
 
-The drawn tile is rendered with a one-tile gap separating it from the
-sorted main hand; the cursor automatically jumps to it after each draw
-so a single `D` press tsumogiri-discards.
+The drawn tile lies apart from the sorted hand. The cursor jumps to it after each
+draw, so a single `D` press discards it again. Below the table, a button shows each
+action that you can do now.
 
-The result of a hand stays on the screen until you press `Enter`. `Y` and `Q` work
-there too. All other keys do nothing, so that a key for the table cannot skip it.
+The result of a hand stays on the screen until you press `Enter`. `V`, `Y`, and `Q`
+work there too. All other keys do nothing, so that a key for the table cannot skip it.
 
 The guide has the value and the rule of every yaku, and an example hand when the
 yaku depends on the tiles. `←` / `→` choose a value, `↑` / `↓` choose a yaku, and `Y`
@@ -146,7 +152,8 @@ default (toggle with `--no-akadora`). Ura-dora count for a winner in riichi.
 cmd/mahjong/               # binary entrypoint (main package)
 cmd/                       # cobra subcommands (play, calc, version, root)
 internal/menu/             # Bubble Tea TUI: main menu, new game, settings, saves and hosts a match
-internal/play/             # Bubble Tea TUI: model, render, keys, end panel
+internal/play/             # Bubble Tea TUI: the table, its keys, the yaku guide, the end panel
+internal/paint/            # canvas, palettes, and large letters for the screens
 internal/game/             # state machine, match progression, payouts, kan flow
 internal/store/            # settings and the saved match, as JSON files
 internal/text/             # all texts of the menu and the play screen, one file per language

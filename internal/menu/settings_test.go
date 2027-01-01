@@ -201,7 +201,7 @@ func TestContinueInAnotherLanguage(t *testing.T) {
 			if strings.Contains(shown(m), second.CannotRestore) {
 				t.Errorf("the match went back to the start of the hand:\n%s", shown(m))
 			}
-			line(t, m, second.YourDiscards)
+			line(t, m, second.KeyYaku)
 			got, _ := m.screen.(matchScreen).table.Saved()
 			if got != saved {
 				t.Errorf("the match is %+v, want %+v", got, saved)

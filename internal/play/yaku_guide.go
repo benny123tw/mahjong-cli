@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/benny123tw/mahjong-cli/internal/paint"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 	"github.com/benny123tw/mahjong-cli/internal/text"
 )
@@ -104,19 +105,21 @@ func (e guideEntry) tab() int {
 	return min(e.han, 3) - 1
 }
 
-// value is what the yaku is worth, such as 2 han · open 1.
-func (e guideEntry) value(t *text.Texts) string {
-	value := fmt.Sprintf(t.GuideHan, e.han)
-	switch {
-	case e.han == yakumanHan:
-		value = t.GuideYakuman
-	case e.openHan != 0 && e.openHan != e.han:
-		value = fmt.Sprintf(t.GuideOpenHan, e.han, e.openHan)
+// value is what the yaku is worth, and what it is worth in an open hand when that is
+// different.
+func (e guideEntry) value(t *text.Texts) (closed, open string) {
+	closed = fmt.Sprintf(t.Han, e.han)
+	if e.han == yakumanHan {
+		closed = t.Limits[len(t.Limits)-1]
 	}
-	if e.openHan == 0 {
-		value += t.GuideClosedOnly
+	switch e.openHan {
+	case 0:
+		open = t.GuideClosedOnly
+	case e.han:
+	default:
+		open = fmt.Sprintf(t.GuideOpen, e.openHan)
 	}
-	return value
+	return closed, open
 }
 
 // guideTab returns the yaku of a tab.
@@ -159,25 +162,17 @@ func (g guide) toTab(tab int) guide {
 }
 
 const (
-	// guideWidth is the width of the window, which fits the smallest terminal. All
-	// terminals use it, so that a rule has the same lines everywhere.
-	guideWidth = 64
-	guideInner = guideWidth - 4 // without the border and a space on each side
+	// guideWidth is the width of the window where there is room for it.
+	guideWidth = 76
 
-	guideRuleRows    = 2
-	guideExampleRows = 2 // for the hands with kans
-
-	// guideChrome is the number of rows around the list: the border, the tabs, the
-	// line below the list, the rule, and the example.
-	guideChrome = 2 + 1 + 1 + guideRuleRows + guideExampleRows
-
-	// guideMinRows is the shortest list before the screen takes its tight form.
-	guideMinRows = 8
+	// guideChrome is the number of rows around the list: the tabs, the example, and the
+	// empty rows between them.
+	guideChrome = 6
 )
 
-// guideMaxRows is the length of the longest tab. All tabs have a list of the same
-// height, so that the window does not change its size.
-var guideMaxRows = func() int {
+// guideRows is the length of the longest tab. All tabs have a list of the same height, so
+// that the window does not change its size.
+var guideRows = func() int {
 	rows := 0
 	for tab := range (text.Texts{}).GuideTabs {
 		rows = max(rows, len(guideTab(tab)))
@@ -185,113 +180,119 @@ var guideMaxRows = func() int {
 	return rows
 }()
 
-var guideWindowStyle = lipgloss.NewStyle().
-	BorderForeground(lipgloss.Color("245")).
-	Padding(0, 1).
-	Width(guideWidth)
-
-// guideBorder returns the border of the window. Like the edge of a card, it has
-// ASCII characters when the terminal draws the other ones two columns wide.
-func guideBorder() lipgloss.Border {
-	if border := lipgloss.NormalBorder(); lipgloss.Width(border.Left) == 1 {
-		return border
+// drawGuide draws the window above the screen that is there already. The hand of the human
+// stays visible below it.
+func (s screen) drawGuide() {
+	s.Dim(0, 0, s.width, s.height, s.Palette)
+	top, bottom := 1, s.handRow-1 // the selected tile is one row higher than the hand
+	s.Fill(0, bottom, s.table, handRows+2, s.Felt)
+	if s.m.pendingTransition == nil {
+		s.drawPlayerHand()
+	} else {
+		tiles, won := s.m.finalHand(HumanSeat)
+		last := -1
+		if won {
+			last = len(tiles) - 1
+		}
+		form := s.handForm(HumanSeat, s.table)
+		s.drawHand((s.table-form.width)/2, s.handRow, form, tiles, last, last)
 	}
-	return lipgloss.ASCIIBorder()
-}
-
-// renderGuide draws the window in place of the table, above the human's hand.
-func (m Model) renderGuide() string {
-	return m.fit(func(m Model) string {
-		hand, keys := m.renderGuideHand(), liveKeyStyle.Render(m.texts().GuideKeys)
-		height := m.height
-		if m.width == 0 { // before the first WindowSizeMsg
-			_, height = tierMinSize(TierDefault)
-		}
-		room := height - lipgloss.Height(hand) - lipgloss.Height(keys)
-		if !m.tight {
-			room -= 2 // the empty rows that stack adds
-		}
-		rows := min(guideMaxRows, max(guideMinRows, room-guideChrome))
-		return m.stack(m.renderGuideWindow(rows), hand, keys)
+	s.rail(s.table)
+	s.keys(s.table, nil, []paint.Key{
+		{Name: paint.Mark.UpDown, Label: s.t.KeySelect},
+		{Name: paint.Mark.LeftRight, Label: s.t.KeyHan},
+		{Name: "Y", Label: s.t.KeyClose},
 	})
+
+	width := min(guideWidth, s.table)
+	height := min(guideRows+guideChrome, bottom-top-1)
+	s.drawGuideWindow((s.table-width)/2, top+(bottom-top-height+1)/2, width, height)
 }
 
-// renderGuideHand draws the human's hand, which has the winning tile after a win.
-func (m Model) renderGuideHand() string {
-	if m.pendingTransition == nil {
-		return m.renderHand()
+func (s screen) drawGuideWindow(x, y, width, height int) {
+	s.Fill(x, y, width, height, s.Rail)
+	for row := range height {
+		s.Text(x, y+row, paint.Mark.Bar, pen(s.Gold))
 	}
-	return m.addHumanMelds(m.renderSeatHand(m.finalHand(HumanSeat)))
-}
+	entries := guideTab(s.m.guide.tab)
+	s.drawGuideTabs(x+2, y, x+width-2, len(entries))
 
-// renderGuideWindow draws the tabs, the list of yaku, and the selected yaku. The
-// list shows the given number of rows.
-func (m Model) renderGuideWindow(rows int) string {
-	entries := guideTab(m.guide.tab)
-	border := guideBorder()
-	lines := []string{m.renderGuideTabs(len(entries))}
-	lines = append(lines, m.renderGuideList(entries, rows)...)
-	lines = append(lines,
-		labelStyle.Render(strings.Repeat(border.Top, guideInner)),
-		m.renderGuideEntry(entries[m.guide.row]),
-	)
-	return guideWindowStyle.Border(border).Render(strings.Join(lines, "\n"))
-}
-
-// renderGuideTabs draws the title, the tabs, and the place in the list, which says
-// that there can be more yaku than the list shows.
-func (m Model) renderGuideTabs(entries int) string {
-	t := m.texts()
-	parts := []string{statusStyle.Render(t.GuideTitle), " "}
-	edge := strings.Repeat(" ", lipgloss.Width("‹ "))
-	for i, tab := range t.GuideTabs {
-		part := labelStyle.Render(edge + tab + edge)
-		if i == m.guide.tab {
-			part = cursorMarkStyle.Render("‹ " + tab + " ›")
-		}
-		parts = append(parts, part)
-	}
-	tabs := strings.Join(parts, "")
-	place := labelStyle.Render(fmt.Sprintf("%d/%d", m.guide.row+1, entries))
-	return tabs + lipgloss.PlaceHorizontal(
-		guideInner-lipgloss.Width(tabs), lipgloss.Right, place,
-	)
-}
-
-// renderGuideList draws the part of the list around the selected yaku. A short list
-// has empty rows at its end.
-func (m Model) renderGuideList(entries []guideEntry, rows int) []string {
-	const mark = "▸ "
-	t := m.texts()
-	nameWidth := 0
+	names := 0
 	for _, e := range guideEntries {
-		nameWidth = max(nameWidth, lipgloss.Width(t.YakuName(e.name)))
+		names = max(names, lipgloss.Width(s.t.YakuName(e.name)))
 	}
-	first := max(0, min(m.guide.row-rows/2, len(entries)-rows))
-	lines := make([]string, rows)
-	for i := range min(rows, len(entries)) {
-		e := entries[first+i]
-		prefix, style := strings.Repeat(" ", lipgloss.Width(mark)), liveKeyStyle
-		if first+i == m.guide.row {
-			prefix, style = mark, cursorMarkStyle
+	rows := height - guideChrome
+	first := max(0, min(s.m.guide.row-rows/2, len(entries)-rows))
+	for i := first; i < min(len(entries), first+rows); i++ {
+		row, name := y+2+i-first, s.t.YakuName(entries[i].name)
+		if i != s.m.guide.row {
+			s.Text(x+4, row, name, pen(s.Mid))
+			continue
 		}
-		name := lipgloss.PlaceHorizontal(nameWidth+2, lipgloss.Left, t.YakuName(e.name))
-		lines[i] = style.Render(prefix + name + e.value(t))
+		s.Fill(x+2, row, names+4, 1, s.RailLight)
+		s.Text(x+2, row, paint.Mark.Bar, pen(s.Gold))
+		s.Text(x+4, row, name, bold(s.High))
 	}
-	return lines
+	left := x + names + 8
+	s.drawGuideEntry(left, y+2, x+width-2-left, entries[s.m.guide.row])
+	s.drawGuideExample(x+3, y+height-handRows-1, width-4, entries[s.m.guide.row].example)
 }
 
-// renderGuideEntry draws the rule of a yaku and its example, in a fixed number of
-// rows.
-func (m Model) renderGuideEntry(e guideEntry) string {
-	rule := liveKeyStyle.Width(guideInner).Height(guideRuleRows).
-		Render(m.texts().YakuRules[e.name])
-	blocks := make([]string, len(e.example))
-	for i, group := range e.example {
-		for _, t := range group {
-			blocks[i] += m.renderer.SmallTile(t)
+// drawGuideTabs draws the tabs, and the place in the list, which says that there can be
+// more yaku than the list shows.
+func (s screen) drawGuideTabs(x, y, right, entries int) {
+	for i, tab := range s.t.GuideTabs {
+		p := pen(s.Mid)
+		if i == s.m.guide.tab {
+			p = paint.Pen{Ink: s.OnGold, Paper: s.Gold, Bold: true}
 		}
+		x = s.Text(x, y, " "+tab+" ", p) + 1
 	}
-	example := strings.Join(pack(blocks, " ", guideInner), "\n")
-	return rule + "\n" + lipgloss.PlaceVertical(guideExampleRows, lipgloss.Top, example)
+	s.TextRight(right, y, fmt.Sprintf("%d / %d", s.m.guide.row+1, entries), pen(s.Low))
+}
+
+// drawGuideEntry draws the value and the rule of a yaku.
+func (s screen) drawGuideEntry(x, y, width int, e guideEntry) {
+	closed, open := e.value(s.t)
+	end := s.Text(x, y, closed, bold(s.Gold))
+	s.Text(end+2, y, open, pen(s.Low))
+	for i, line := range wrap(s.t.YakuRules[e.name], width) {
+		s.Text(x, y+2+i, line, pen(s.High))
+	}
+}
+
+// drawGuideExample draws a winning hand with tiles as in a hand. The hands with kans are
+// too long for that.
+func (s screen) drawGuideExample(x, y, width int, example [][]tile.Tile) {
+	if len(example) == 0 {
+		return
+	}
+	tiles := 0
+	for _, group := range example {
+		tiles += len(group) * tileWidth
+	}
+	gap := min(2, (width-tiles)/max(1, len(example)-1))
+	if tiles > width || gap < 1 {
+		s.drawGuideKans(x, y, width, example)
+		return
+	}
+	for _, group := range example {
+		for _, t := range group {
+			s.handTile(x, y, t)
+			x += tileWidth
+		}
+		x += gap
+	}
+}
+
+// drawGuideKans draws a hand with small tiles, in lines that are as long as the width
+// allows.
+func (s screen) drawGuideKans(x, y, width int, example [][]tile.Tile) {
+	left := x
+	for _, group := range example {
+		if x > left && x+len(group)*tileWidth > left+width {
+			x, y = left, y+1
+		}
+		x = s.smallTiles(x, y, group) + 1
+	}
 }

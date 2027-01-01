@@ -2,12 +2,11 @@ package play
 
 import (
 	"fmt"
-	"slices"
+	"regexp"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
@@ -16,77 +15,6 @@ import (
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/yaku"
 )
-
-// Default-tier sizing constants captured at init for tests anchored to the
-// canonical 80×24 layout. zoneWidths(TierDefault) is the source of truth;
-// these vars exist so existing tests don't need to be reworded each time the
-// table is reorganized.
-var (
-	defaultSideZoneWidth, _ = zoneWidths(TierDefault)
-	defaultTierWidth, _     = tierMinSize(TierDefault)
-)
-
-// handRows is the height of a Chinese tile in the hand form.
-const handRows = 2
-
-// TestWindowSizeMsgUpdatesModelAndSelectsTier asserts that every dimension
-// case captures width/height onto the Model AND yields the expected tier
-// selection from `tierFor`. The 120×24 case is load-bearing — it asserts the
-// height-clamp rule (a wide-but-short terminal renders at Default, not Max).
-func TestWindowSizeMsgUpdatesModelAndSelectsTier(t *testing.T) {
-	type want struct {
-		tier         Tier
-		wantTooSmall bool
-	}
-	cases := []struct {
-		name   string
-		width  int
-		height int
-		want   want
-	}{
-		{"default 80x24", 80, 24, want{tier: TierDefault}},
-		{"max 120x40", 120, 40, want{tier: TierMax}},
-		{"expanded 100x30", 100, 30, want{tier: TierExpanded}},
-		{"floor 64x24", 64, 24, want{tier: TierFloor}},
-		{"sub-floor width 63x24", 63, 24, want{wantTooSmall: true}},
-		{"sub-floor height 80x23", 80, 23, want{wantTooSmall: true}},
-		{"height clamps 120x24 to default", 120, 24, want{tier: TierDefault}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			g := game.New(7)
-			m := NewWithGame(HanziRenderer{}, g)
-			updated, _ := m.Update(tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
-			mu := updated.(Model)
-			if mu.width != tc.width || mu.height != tc.height {
-				t.Fatalf(
-					"WindowSizeMsg{%d,%d} → model captured (%d,%d), want exact",
-					tc.width, tc.height, mu.width, mu.height,
-				)
-			}
-			tier, ok := tierFor(mu.width, mu.height)
-			if tc.want.wantTooSmall {
-				if ok {
-					t.Errorf("tierFor(%d,%d) = (%v, true), want too-small",
-						tc.width, tc.height, tier)
-				}
-				if got := mu.View().Content; !strings.Contains(got, "need 64×24") {
-					t.Errorf("View at sub-floor %dx%d does not show too-small notice. View:\n%s",
-						tc.width, tc.height, got)
-				}
-				return
-			}
-			if !ok {
-				t.Fatalf("tierFor(%d,%d) reported too-small, want %v",
-					tc.width, tc.height, tc.want.tier)
-			}
-			if tier != tc.want.tier {
-				t.Errorf("tierFor(%d,%d) = %v, want %v",
-					tc.width, tc.height, tier, tc.want.tier)
-			}
-		})
-	}
-}
 
 func TestModelReflectsGameHandAndDiscards(t *testing.T) {
 	g := game.New(7)
@@ -124,7 +52,7 @@ func TestTsumoKeyOnYakulessHandReportsRejection(t *testing.T) {
 	}
 }
 
-func TestCallWindowFooterShowsOnlyLegalKeys(t *testing.T) {
+func TestCallWindowShowsOnlyLegalKeys(t *testing.T) {
 	// Set up a state where the human (South) can pon East's discard.
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, []tile.Tile{
@@ -147,12 +75,8 @@ func TestCallWindowFooterShowsOnlyLegalKeys(t *testing.T) {
 	)
 
 	m := NewWithGame(HanziRenderer{}, g)
-	footer := m.RenderCallFooter()
-	if !strings.Contains(footer, "[P]") {
-		t.Errorf("Call footer = %q, want to contain [P] (pon is legal)", footer)
-	}
-	if !strings.Contains(footer, "Space") && !strings.Contains(footer, "Pass") {
-		t.Errorf("Call footer = %q, want to contain Space/Pass", footer)
+	if got := keyNames(m.actionKeys()); got != "P Space" {
+		t.Errorf("the buttons are %q, want only pon and pass", got)
 	}
 }
 
@@ -178,11 +102,8 @@ func TestSpaceInCallWindowRecordsPass(t *testing.T) {
 	}
 }
 
-// TestRenderHandInsertsGapBeforeDrawnTile confirms the drawn-tile separator.
-// In AwaitingDiscard{Human} with 14 tiles, the rendered hand shows the
-// leftmost 13 densely concatenated, then a one-tile-slot gap of horizontal
-// whitespace, then the 14th tile.
-func TestRenderHandInsertsGapBeforeDrawnTile(t *testing.T) {
+// TestDrawnTileHasAGapBeforeIt: the first 13 tiles are next to each other.
+func TestDrawnTileHasAGapBeforeIt(t *testing.T) {
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, []tile.Tile{
 		// 13 sorted tiles
@@ -206,19 +127,19 @@ func TestRenderHandInsertsGapBeforeDrawnTile(t *testing.T) {
 
 	r := HanziRenderer{}
 	m := NewWithGame(r, g)
-	rendered := m.renderHand()
+	screen := plain(m.View().Content)
 
-	drawn := tile.New(tile.M4)
-	want := (13 + 1) * tileWidth // 13 tiles and the gap
-	if at := theOnly(t, drawn, handTiles(rendered, r, drawn)); at.col != want {
-		t.Errorf("the drawn tile is in column %d, want %d:\n%s", at.col, want, rendered)
+	column := func(id uint8) int {
+		x := tile.New(id)
+		return theOnly(t, x, handTiles(screen, r, x)).col
+	}
+	if got, want := column(tile.M4), column(tile.M2)+11*tileWidth+2; got != want {
+		t.Errorf("the drawn tile is in column %d, want %d:\n%s", got, want, screen)
 	}
 }
 
-// TestRenderHandNoGapWhenNotAwaitingDiscard confirms the gap separator only
-// appears in AwaitingDiscard{Human}: a 13-tile hand in AwaitingDraw or any
-// other state SHALL render densely with no gap.
-func TestRenderHandNoGapWhenNotAwaitingDiscard(t *testing.T) {
+// TestHandHasNoGapWithoutADrawnTile looks at the hand while a bot plays.
+func TestHandHasNoGapWithoutADrawnTile(t *testing.T) {
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, []tile.Tile{
 		{ID: tile.M1},
@@ -239,17 +160,17 @@ func TestRenderHandNoGapWhenNotAwaitingDiscard(t *testing.T) {
 
 	r := HanziRenderer{}
 	m := NewWithGame(r, g)
-	rendered := m.renderHand()
-
-	if got, want := lipgloss.Width(rendered), 13*tileWidth; got != want {
-		t.Errorf("13 tiles are %d columns wide, want %d without a gap:\n%s", got, want, rendered)
+	screen := plain(m.View().Content)
+	chun := handTiles(screen, r, tile.New(tile.Chun))
+	first := theOnly(t, tile.New(tile.M2), handTiles(screen, r, tile.New(tile.M2)))
+	if got, want := chun[len(chun)-1].col, first.col+10*tileWidth; got != want {
+		t.Errorf("the last tile is in column %d, want %d without a gap:\n%s", got, want, screen)
 	}
 }
 
-// TestCursorAtIndex13HighlightsDrawnTile confirms cursor handling still
-// works after the drawn-tile gap renders: moving the cursor to index 13
-// highlights the 14th (drawn) tile, not the gap.
-func TestCursorAtIndex13HighlightsDrawnTile(t *testing.T) {
+// TestCursorAtIndex13SelectsTheDrawnTile moves the cursor across the gap before the drawn
+// tile.
+func TestCursorAtIndex13SelectsTheDrawnTile(t *testing.T) {
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, []tile.Tile{
 		{ID: tile.M1},
@@ -280,18 +201,14 @@ func TestCursorAtIndex13HighlightsDrawnTile(t *testing.T) {
 		t.Fatalf("cursor after 13 right-moves = %d, want 13", m.cursor)
 	}
 
-	rendered := m.renderHand()
-	wantOnlySelected(t, rendered, tile.New(tile.M4))
-}
-
-// wantOnlySelected checks that the screen marks one tile and returns its place.
-func wantOnlySelected(t *testing.T, screen string, x tile.Tile) place {
-	t.Helper()
-	at := theOnly(t, x, places(screen, plain(HanziRenderer{}.Tile(x, true))))
-	if rows := strings.Count(plain(screen), "▌"); rows != 2 {
-		t.Errorf("%d rows with the edge of a selected tile, want the 2 of %s", rows, x)
+	screen, row := plain(m.View().Content), m.draw().handRow
+	for _, x := range m.Hand() {
+		for _, at := range handTiles(screen, r, x) {
+			if raised := at.row == row-1; raised != (x.ID == tile.M4) {
+				t.Errorf("%s is raised = %v:\n%s", x, raised, screen)
+			}
+		}
 	}
-	return at
 }
 
 // TestAutoDrawHumanJumpsCursorToDrawnTile confirms the cursor lands on
@@ -398,12 +315,8 @@ func TestNoCallWindowOnHumansOwnDiscard(t *testing.T) {
 				"call window should be skipped (you can't claim your own discard)",
 		)
 	}
-	if cf := m.RenderCallFooter(); cf != "" {
-		t.Errorf(
-			"RenderCallFooter() returned %q on human's own discard; "+
-				"expected empty (no claim prompt). View:\n%s",
-			cf, cf,
-		)
+	if got := keyNames(m.actionKeys()); got != "" {
+		t.Errorf("the buttons on the human's own discard are %q, want none", got)
 	}
 }
 
@@ -641,7 +554,7 @@ func TestRonKeyRejectedWhenFuriten(t *testing.T) {
 	}
 }
 
-func TestCallFooterShowsLiveRonWhenLegal(t *testing.T) {
+func TestCallWindowOffersRon(t *testing.T) {
 	g := game.New(7)
 	g.SetTestHand(game.SeatSouth, ronReadyHand())
 	g.SetTestState(
@@ -649,27 +562,8 @@ func TestCallFooterShowsLiveRonWhenLegal(t *testing.T) {
 	)
 
 	m := NewWithGame(HanziRenderer{}, g)
-	footer := m.RenderCallFooter()
-	if !strings.Contains(footer, "[R]on") {
-		t.Errorf("footer = %q, want [R]on label", footer)
-	}
-	if strings.Contains(footer, "(furiten)") {
-		t.Errorf("footer = %q, should NOT contain (furiten) when not in furiten", footer)
-	}
-}
-
-func TestCallFooterShowsFuritenSuffixWhenBlocked(t *testing.T) {
-	g := game.New(7)
-	g.SetTestHand(game.SeatSouth, ronReadyHand())
-	g.SetTestPond(game.SeatSouth, []tile.Tile{{ID: tile.S7}})
-	g.SetTestState(
-		game.StateAwaitingClaims{Discard: tile.Tile{ID: tile.S7}, Discarder: game.SeatEast},
-	)
-
-	m := NewWithGame(HanziRenderer{}, g)
-	footer := m.RenderCallFooter()
-	if !strings.Contains(footer, "(furiten)") {
-		t.Errorf("footer = %q, want (furiten) suffix when permanent furiten blocks ron", footer)
+	if got := keyNames(m.actionKeys()); got != "R C Space" {
+		t.Errorf("the buttons are %q, want ron, chi, and pass", got)
 	}
 }
 
@@ -890,7 +784,7 @@ func TestBotDispatchDoesNotSubmitForHuman(t *testing.T) {
 	}
 }
 
-func TestStatusBarReflectsMatchState(t *testing.T) {
+func TestHeaderReflectsMatchState(t *testing.T) {
 	m := game.NewMatch(7)
 	m.SetTestScore(game.SeatSouth, 27300)
 	m.SetTestRiichiSticks(2)
@@ -898,7 +792,7 @@ func TestStatusBarReflectsMatchState(t *testing.T) {
 	m.SetTestHandIndex(1) // East 2
 
 	model := NewWithMatch(HanziRenderer{}, m)
-	status := model.View().Content
+	status, _, _ := strings.Cut(plain(model.View().Content), "\n")
 
 	if !strings.Contains(status, "East 2") {
 		t.Errorf("status bar does not contain 'East 2'. View:\n%s", status)
@@ -909,9 +803,7 @@ func TestStatusBarReflectsMatchState(t *testing.T) {
 	if !strings.Contains(status, "Riichi 2") {
 		t.Errorf("status bar does not contain 'Riichi 2'. View:\n%s", status)
 	}
-	if !strings.Contains(status, "27300") {
-		t.Errorf("status bar does not contain human score 27300. View:\n%s", status)
-	}
+	wantShown(t, plain(model.View().Content), "E 27300", 1) // in the console
 }
 
 func TestEndOfHandAckPanelOnRoundOver(t *testing.T) {
@@ -936,9 +828,8 @@ func TestEndOfHandAckPanelOnRoundOver(t *testing.T) {
 	if !strings.Contains(view, "RON") {
 		t.Errorf("ack panel view does not mention RON. View:\n%s", view)
 	}
-	if !strings.Contains(view, "South") || !strings.Contains(view, "East") {
-		t.Errorf("ack panel view missing seat labels. View:\n%s", view)
-	}
+	wantShown(t, plain(view), "You (South)", 1)
+	wantShown(t, plain(view), "on 7s from Kamicha", 1)
 }
 
 func TestEnterOnAckAdvancesToNextHand(t *testing.T) {
@@ -1005,13 +896,13 @@ func TestStandingsScreenOnHanchanCompletion(t *testing.T) {
 	if !strings.Contains(view, "Hanchan complete") {
 		t.Errorf("standings view missing 'Hanchan complete' header. View:\n%s", view)
 	}
-	for _, label := range []string{"East", "South", "West", "North"} {
+	for _, label := range []string{"S Kamicha", "W You", "N Shimocha", "E Toimen"} {
 		if !strings.Contains(view, label) {
 			t.Errorf("standings view missing seat %q. View:\n%s", label, view)
 		}
 	}
-	if !strings.Contains(view, "hanchan-complete") {
-		t.Errorf("standings view missing reason 'hanchan-complete'. View:\n%s", view)
+	if !strings.Contains(view, "South 4 is over.") {
+		t.Errorf("standings view missing the reason. View:\n%s", view)
 	}
 
 	// Quit key returns tea.Quit.
@@ -1027,10 +918,10 @@ func TestStandingsNameTheKindOfMatch(t *testing.T) {
 		points       int // of the dealer, before the last hand
 		header, want string
 	}{
-		"hanchan":         {false, 25000, "Hanchan complete", "Reason: hanchan-complete"},
-		"hanchan, tobi":   {false, 0, "Hanchan complete", "Reason: tobi: East"},
-		"east only":       {true, 25000, "East-only match complete", "Reason: east-only-complete"},
-		"east only, tobi": {true, 0, "East-only match complete", "Reason: tobi: East"},
+		"hanchan":         {false, 25000, "Hanchan complete", "South 4 is over."},
+		"hanchan, tobi":   {false, 0, "Hanchan complete", "Toimen (East) has less than 0 points."},
+		"east only":       {true, 25000, "East-only match complete", "East 4 is over."},
+		"east only, tobi": {true, 0, "East-only match complete", "Toimen (East) has less than 0 points."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			gm := game.NewMatchWithOptions(7, game.MatchOptions{EastOnly: tc.eastOnly})
@@ -1051,131 +942,6 @@ func TestStandingsNameTheKindOfMatch(t *testing.T) {
 				t.Log("\n" + screen)
 			}
 		})
-	}
-}
-
-func TestFuritenBadgeAppearsWhenHumanTenpaiAndFuriten(t *testing.T) {
-	g := game.New(7)
-	// Tenpai hand waiting on 1m.
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.P4},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.S7},
-		{ID: tile.S8},
-		{ID: tile.S9},
-		{ID: tile.M1},
-		{ID: tile.M1},
-		{ID: tile.SouthWind},
-		{ID: tile.SouthWind},
-	})
-	// Plant a 1m in the human's own pond → permanent furiten.
-	g.SetTestPond(game.SeatSouth, []tile.Tile{{ID: tile.M1}})
-	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
-
-	m := NewWithGame(HanziRenderer{}, g)
-	footer := m.renderFooter()
-	if !strings.Contains(footer, "FURITEN") {
-		t.Errorf(
-			"footer missing [FURITEN] badge for tenpai+furiten human. Footer:\n%s",
-			footer,
-		)
-	}
-}
-
-func TestFuritenBadgeASCIIUsesParenForm(t *testing.T) {
-	g := game.New(7)
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.P4},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.S7},
-		{ID: tile.S8},
-		{ID: tile.S9},
-		{ID: tile.M1},
-		{ID: tile.M1},
-		{ID: tile.SouthWind},
-		{ID: tile.SouthWind},
-	})
-	g.SetTestPond(game.SeatSouth, []tile.Tile{{ID: tile.M1}})
-	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
-
-	m := NewWithGame(ASCIIRenderer{}, g)
-	footer := m.renderFooter()
-	if !strings.Contains(footer, "(furiten)") {
-		t.Errorf("ASCII footer missing (furiten) form. Footer:\n%s", footer)
-	}
-	if strings.Contains(footer, "[FURITEN]") {
-		t.Errorf("ASCII footer should not contain [FURITEN]. Footer:\n%s", footer)
-	}
-}
-
-func TestFuritenBadgeAbsentWhenNotTenpai(t *testing.T) {
-	g := game.New(7)
-	// Far-from-tenpai hand.
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M3},
-		{ID: tile.M5},
-		{ID: tile.M7},
-		{ID: tile.M9},
-		{ID: tile.P2},
-		{ID: tile.P4},
-		{ID: tile.P6},
-		{ID: tile.S1},
-		{ID: tile.S3},
-		{ID: tile.S9},
-		{ID: tile.EastWind},
-		{ID: tile.Haku},
-	})
-	g.SetTestPond(game.SeatSouth, []tile.Tile{{ID: tile.M1}})
-	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
-
-	m := NewWithGame(HanziRenderer{}, g)
-	footer := m.renderFooter()
-	if strings.Contains(footer, "FURITEN") || strings.Contains(footer, "(furiten)") {
-		t.Errorf("non-tenpai hand should NOT show furiten badge. Footer:\n%s", footer)
-	}
-}
-
-func TestFuritenBadgeAbsentInCallWindow(t *testing.T) {
-	g := game.New(7)
-	// Tenpai+furiten human.
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.P4},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.S7},
-		{ID: tile.S8},
-		{ID: tile.S9},
-		{ID: tile.M1},
-		{ID: tile.M1},
-		{ID: tile.SouthWind},
-		{ID: tile.SouthWind},
-	})
-	g.SetTestPond(game.SeatSouth, []tile.Tile{{ID: tile.M1}})
-	g.SetTestState(game.StateAwaitingClaims{
-		Discard:   tile.Tile{ID: tile.M1},
-		Discarder: game.SeatEast,
-	})
-
-	m := NewWithGame(HanziRenderer{}, g)
-	footer := m.renderFooter()
-	// Call-window footer renders RenderCallFooter which uses the inline
-	// [R]on (furiten) suffix. We assert the standalone [FURITEN] badge is NOT
-	// emitted (the `(furiten)` substring may appear via Ron-button suffix —
-	// only check for the standalone uppercase badge form).
-	if strings.Contains(footer, "[FURITEN]") {
-		t.Errorf("call window should not emit standalone [FURITEN] badge. Footer:\n%s", footer)
 	}
 }
 
@@ -1228,180 +994,42 @@ func TestBotDiscardsGenbutsuFromAHopelessHand(t *testing.T) {
 	}
 }
 
-func TestRenderHandIncludesOpenMeldsWithSeatMarkers(t *testing.T) {
-	g := game.New(7)
-	// 13-tile concealed hand (any sensible shape).
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.P4},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.S7},
-		{ID: tile.S8},
-		{ID: tile.S9},
-		{ID: tile.M4},
-		{ID: tile.M5},
-		{ID: tile.SouthWind},
-		{ID: tile.SouthWind},
-	})
-	g.SetTestMeld(game.SeatSouth, game.Meld{
-		Kind:  game.MeldPon,
-		Tiles: []tile.Tile{{ID: tile.P5}, {ID: tile.P5}, {ID: tile.P5}},
-		From:  game.SeatEast,
-	})
-	g.SetTestMeld(game.SeatSouth, game.Meld{
-		Kind:  game.MeldChi,
-		Tiles: []tile.Tile{{ID: tile.M2}, {ID: tile.M3}, {ID: tile.M4}},
-		From:  game.SeatWest,
-	})
-	g.SetTestMeld(game.SeatSouth, game.Meld{
-		Kind:    game.MeldKan,
-		KanKind: game.KanAnkan,
-		Tiles: []tile.Tile{
-			{ID: tile.EastWind},
-			{ID: tile.EastWind},
-			{ID: tile.EastWind},
-			{ID: tile.EastWind},
-		},
-	})
-
-	m := NewWithGame(HanziRenderer{}, g)
-	out := m.renderHand()
-
-	if !strings.Contains(out, "[E]") {
-		t.Errorf("renderHand output missing [E] marker for pon-from-East. Output:\n%s", out)
-	}
-	if !strings.Contains(out, "[W]") {
-		t.Errorf("renderHand output missing [W] marker for chi-from-West. Output:\n%s", out)
-	}
-	if !strings.Contains(out, "[A]") {
-		t.Errorf("renderHand output missing [A] marker for ankan. Output:\n%s", out)
-	}
-}
-
-func TestRenderHandPreservesByteIdenticalOutputWhenNoMelds(t *testing.T) {
-	g := game.New(7)
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.P4},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.S7},
-		{ID: tile.S8},
-		{ID: tile.S9},
-		{ID: tile.M4},
-		{ID: tile.M5},
-		{ID: tile.SouthWind},
-		{ID: tile.SouthWind},
-	})
-
-	m := NewWithGame(HanziRenderer{}, g)
-	out := m.renderHand()
-
-	for _, marker := range []string{"[E]", "[S]", "[W]", "[N]", "[A]"} {
-		if strings.Contains(out, marker) {
-			t.Errorf(
-				"renderHand output contains %q with no melds present. Output:\n%s",
-				marker,
-				out,
-			)
+// TestMeldMarkIsBeforeTheCalledTile covers every kind of meld. An ankan has no called tile,
+// so its mark is before all of them.
+func TestMeldMarkIsBeforeTheCalledTile(t *testing.T) {
+	kan := func(kind game.KanKind) game.Meld {
+		return game.Meld{
+			Kind: game.MeldKan, KanKind: kind, Tiles: tiles(t, "5555p"), From: game.SeatWest,
 		}
 	}
-}
-
-func TestRenderOpenMeldsMarkerPointsAtCalledTile(t *testing.T) {
-	g := game.New(7)
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.P4},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.S7},
-		{ID: tile.S8},
-		{ID: tile.S9},
-		{ID: tile.M4},
-		{ID: tile.M5},
-		{ID: tile.SouthWind},
-		{ID: tile.SouthWind},
-	})
-	// Chi: tiles = [c1, c2, called]. Called tile is the 3rd (M4), marker
-	// should sit between M3 and M4.
-	g.SetTestMeld(game.SeatSouth, game.Meld{
-		Kind:  game.MeldChi,
-		Tiles: []tile.Tile{{ID: tile.M2}, {ID: tile.M3}, {ID: tile.M4}},
-		From:  game.SeatWest,
-	})
-
-	m := NewWithGame(HanziRenderer{}, g)
-	out := m.renderMelds(game.SeatSouth)[0]
-
-	column := func(id uint8) int {
-		x := tile.New(id)
-		return theOnly(t, x, smallTiles(out, m.renderer, x)).col
-	}
-	marker := places(out, "[W]")
-	if len(marker) != 1 {
-		t.Fatalf("%d [W] markers, want 1. Output:\n%s", len(marker), out)
-	}
-	m2, m3, w, m4 := column(tile.M2), column(tile.M3), marker[0].col, column(tile.M4)
-	if !(m2 < m3 && m3 < w && w < m4) {
-		t.Errorf(
-			"expected order: M2 < M3 < [W] < M4 (marker pointing at called tile M4). "+
-				"Got M2=%d M3=%d [W]=%d M4=%d. Output:\n%s",
-			m2, m3, w, m4, out,
-		)
-	}
-}
-
-func TestRenderOpenMeldsAnkanKeepsMarkerAsPrefix(t *testing.T) {
-	g := game.New(7)
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.P4},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.S7},
-		{ID: tile.S8},
-		{ID: tile.S9},
-		{ID: tile.M4},
-		{ID: tile.M5},
-		{ID: tile.SouthWind},
-		{ID: tile.SouthWind},
-	})
-	g.SetTestMeld(game.SeatSouth, game.Meld{
-		Kind:    game.MeldKan,
-		KanKind: game.KanAnkan,
-		Tiles: []tile.Tile{
-			{ID: tile.EastWind},
-			{ID: tile.EastWind},
-			{ID: tile.EastWind},
-			{ID: tile.EastWind},
-		},
-	})
-
-	m := NewWithGame(HanziRenderer{}, g)
-	out := m.renderMelds(game.SeatSouth)[0]
-
-	marker := places(out, "[A]")
-	east := smallTiles(out, m.renderer, tile.New(tile.EastWind))
-	if len(marker) != 1 || len(east) != 4 {
-		t.Fatalf("%d [A] markers and %d East tiles, want 1 and 4. Output:\n%s",
-			len(marker), len(east), out)
-	}
-	if marker[0].col >= east[0].col {
-		t.Errorf(
-			"[A] should precede the first ankan tile (no called tile to point at). "+
-				"Got [A]=%d, first East=%d. Output:\n%s",
-			marker[0].col, east[0].col, out,
-		)
+	for name, tc := range map[string]struct {
+		meld   game.Meld
+		mark   string
+		before int
+	}{
+		"pon":        {game.Meld{Kind: game.MeldPon, Tiles: tiles(t, "555p"), From: game.SeatWest}, "W", 0},
+		"chi":        {game.Meld{Kind: game.MeldChi, Tiles: tiles(t, "465p"), From: game.SeatEast}, "E", 2},
+		"minkan":     {kan(game.KanMinkan), "W", 0},
+		"shouminkan": {kan(game.KanShouminkan), "W", 3},
+		"ankan":      {kan(game.KanAnkan), "A", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, g := newTable(t)
+			g.SetTestHand(HumanSeat, tiles(t, "147m147s1234z"))
+			g.SetTestMeld(HumanSeat, tc.meld)
+			screen := plain(m.View().Content)
+			var want strings.Builder
+			for i, x := range tc.meld.Tiles {
+				if i == tc.before {
+					want.WriteString(" " + tc.mark)
+				}
+				want.WriteString(smallText(m.renderer, x))
+			}
+			wantShown(t, screen, want.String()+" ", 1)
+			if t.Failed() {
+				t.Log("\n" + screen)
+			}
+		})
 	}
 }
 
@@ -1500,33 +1128,16 @@ func TestEndPanelRonRevealsHandsAndYakuBreakdown(t *testing.T) {
 	if !strings.Contains(view, "RON") {
 		t.Errorf("end panel missing RON header. View:\n%s", view)
 	}
-	if !strings.Contains(view, "South") || !strings.Contains(view, "East") {
-		t.Errorf("end panel missing winner/discarder seat names. View:\n%s", view)
-	}
-
-	// Yaku breakdown.
-	if !strings.Contains(view, "Riichi 1") ||
-		!strings.Contains(view, "Pinfu 1") ||
-		!strings.Contains(view, "Tanyao 1") {
-		t.Errorf("end panel missing per-yaku name+han entries. View:\n%s", view)
-	}
-
-	// Totals line.
-	if !strings.Contains(view, "Han 3") ||
-		!strings.Contains(view, "Fu 30") ||
-		!strings.Contains(view, "Base 480") {
-		t.Errorf("end panel missing Han/Fu/Base totals. View:\n%s", view)
-	}
+	wantShown(t, plain(view), "You (South)", 1)
+	wantShown(t, plain(view), "on 5p from Kamicha", 1)
+	wantYaku(t, view, "Riichi", "Pinfu", "Tanyao")
 
 	// Deltas (East loses 3900, South gains 3900).
 	if !strings.Contains(view, "-3900") || !strings.Contains(view, "+3900") {
 		t.Errorf("end panel missing per-seat deltas. View:\n%s", view)
 	}
 
-	// Footer.
-	if !strings.Contains(plain(view), endPanelFooter) {
-		t.Errorf("end panel missing footer terminator. View:\n%s", view)
-	}
+	wantEndPanelKeys(t, view)
 
 	// Every seat's concealed hand should be face-up. Probe one tile per seat.
 	probes := []struct {
@@ -1538,17 +1149,16 @@ func TestEndPanelRonRevealsHandsAndYakuBreakdown(t *testing.T) {
 		{"North", tile.Tile{ID: tile.NorthWind}},
 	}
 	for _, p := range probes {
-		if len(handTiles(view, mu.renderer, p.tile)) == 0 {
+		if len(smallTiles(view, mu.renderer, p.tile)) == 0 {
 			t.Errorf("end panel does not reveal %s's hand (no %s). View:\n%s",
 				p.seat, p.tile, view)
 		}
 	}
 }
 
-// TestEndPanelRonWinningTileIsHighlighted asserts the winning tile in the
-// winner's hand row is the only selected one and that the winner's row begins
-// with "WIN ".
-func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
+// TestEndPanelRaisesTheWinningTile: the winning tile is the last one of the hand, apart from
+// the others and one row higher.
+func TestEndPanelRaisesTheWinningTile(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
 	// Only South has any 5p.
@@ -1572,7 +1182,6 @@ func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
 		{ID: tile.M1},
 		{ID: tile.M2},
 		{ID: tile.M3},
-		{ID: tile.P5},
 		{ID: tile.P5},
 		{ID: tile.P5},
 		{ID: tile.P6},
@@ -1617,17 +1226,21 @@ func TestEndPanelRonWinningTileIsHighlighted(t *testing.T) {
 	mu := updated.(Model)
 	view := mu.View().Content
 
-	at := wantOnlySelected(t, view, tile.New(tile.P5))
-	row := strings.Split(plain(view), "\n")[at.row]
-	if !strings.HasPrefix(row, "WIN South (you) ") {
-		t.Errorf("the row of the winning tile does not begin with WIN South (you): %q", row)
+	five := handTiles(view, mu.renderer, tile.New(tile.P5))
+	last := theOnly(t, tile.New(tile.S4), handTiles(view, mu.renderer, tile.New(tile.S4)))
+	if len(five) != 3 { // two in the hand, and the one from the discard
+		t.Fatalf("%d 5p in the hand, want 3:\n%s", len(five), plain(view))
+	}
+	pair := handTiles(view, mu.renderer, tile.New(tile.M9))
+	want := place{last.row - 1, pair[1].col + tileWidth + 2}
+	if five[0] != want {
+		t.Errorf("the winning tile is at %v, want %v:\n%s", five[0], want, plain(view))
 	}
 }
 
-// TestEndPanelFooterReplacesActionFooter asserts the panel-active footer is
-// endPanelFooter and that the normal action-footer keys ("Move", "Discard",
+// TestEndPanelHasItsOwnKeys asserts that the keys of the table ("Move", "Discard",
 // "Riichi", etc.) are absent.
-func TestEndPanelFooterReplacesActionFooter(t *testing.T) {
+func TestEndPanelHasItsOwnKeys(t *testing.T) {
 	m := game.NewMatch(7)
 	cur := m.CurrentGame()
 	cur.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRyuukyoku{
@@ -1638,9 +1251,7 @@ func TestEndPanelFooterReplacesActionFooter(t *testing.T) {
 	mu := updated.(Model)
 	view := mu.View().Content
 
-	if !strings.Contains(plain(view), endPanelFooter) {
-		t.Errorf("end panel missing terminator footer. View:\n%s", view)
-	}
+	wantEndPanelKeys(t, view)
 	for _, banned := range []string{"Move", "Discard", "Riichi", "Tsumo"} {
 		if strings.Contains(view, banned) {
 			t.Errorf(
@@ -1709,8 +1320,12 @@ func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 			if !strings.Contains(view, "RYUUKYOKU") {
 				t.Errorf("missing RYUUKYOKU header. View:\n%s", view)
 			}
+			if strings.Contains(view, "-0") || strings.Contains(view, "+0") {
+				t.Errorf("a payment of 0 has a sign. View:\n%s", view)
+			}
+			view = plain(view)
 			// Inline tenpai/noten label per seat row.
-			seats := []string{"East", "South", "West", "North"}
+			seats := []string{"E Kamicha", "S You", "W Shimocha", "N Toimen"}
 			for i, seat := range seats {
 				wantTag := c.expectations[i]
 				seatIdx := strings.Index(view, seat)
@@ -1719,15 +1334,12 @@ func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 					continue
 				}
 				// The row's tag appears after the seat label and before the
-				// next seat label or the trailing deltas line.
+				// next seat label.
 				rowEnd := len(view)
 				if i+1 < len(seats) {
 					if nextIdx := strings.Index(view[seatIdx:], seats[i+1]); nextIdx >= 0 {
 						rowEnd = seatIdx + nextIdx
 					}
-				} else if dIdx := strings.Index(view[seatIdx:], "(→"); dIdx >= 0 {
-					// Deltas row contains "(→<total>)" — stop before it.
-					rowEnd = seatIdx + dIdx
 				}
 				rowText := view[seatIdx:rowEnd]
 				if !strings.Contains(rowText, wantTag) {
@@ -1744,11 +1356,20 @@ func TestEndPanelRyuukyokuLabelsAndPayments(t *testing.T) {
 					c.wantDeltas, view,
 				)
 			}
-			if !strings.Contains(plain(view), endPanelFooter) {
-				t.Errorf("missing footer terminator. View:\n%s", view)
-			}
+			wantEndPanelKeys(t, view)
 		})
 	}
+}
+
+// wantYaku checks the list of a hand with these yaku, 1 han each, and 30 fu.
+func wantYaku(t *testing.T, view string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if !regexp.MustCompile(" " + name + ` [ ·]+ 1 han `).MatchString(plain(view)) {
+			t.Errorf("end panel missing the yaku %s with its han. View:\n%s", name, view)
+		}
+	}
+	wantShown(t, plain(view), fmt.Sprintf("%d han 30 fu ", len(names)), 1)
 }
 
 // TestEndPanelTsumoRevealsHandsAndYakuBreakdown asserts the tsumo outcome
@@ -1797,23 +1418,13 @@ func TestEndPanelTsumoRevealsHandsAndYakuBreakdown(t *testing.T) {
 		t.Errorf("end panel missing TSUMO header. View:\n%s", view)
 	}
 	// Tsumo header SHALL NOT include a "from <seat>" clause.
-	if strings.Contains(view, "TSUMO — South wins from") {
+	if strings.Contains(view, " from ") {
 		t.Errorf("TSUMO header should not contain 'from <seat>'. View:\n%s", view)
 	}
-	if !strings.Contains(view, "South") {
-		t.Errorf("end panel missing winner seat name. View:\n%s", view)
-	}
-	if !strings.Contains(view, "Riichi 1") || !strings.Contains(view, "Pinfu 1") {
-		t.Errorf("end panel missing yaku entries. View:\n%s", view)
-	}
-	if !strings.Contains(view, "Han 3") ||
-		!strings.Contains(view, "Fu 30") ||
-		!strings.Contains(view, "Base 480") {
-		t.Errorf("end panel missing totals line. View:\n%s", view)
-	}
-	if !strings.Contains(plain(view), endPanelFooter) {
-		t.Errorf("end panel missing footer terminator. View:\n%s", view)
-	}
+	wantShown(t, plain(view), "You (South)", 1)
+	wantShown(t, plain(view), "on 5p ", 1)
+	wantYaku(t, view, "Riichi", "Pinfu", "Tanyao")
+	wantEndPanelKeys(t, view)
 }
 
 func TestEndPanelRonChankanLabelsHeader(t *testing.T) {
@@ -1841,299 +1452,54 @@ func TestEndPanelRonChankanLabelsHeader(t *testing.T) {
 	mu := updated.(Model)
 	view := mu.View().Content
 
-	if !strings.Contains(view, "CHANKAN RON") {
-		t.Errorf(
-			"end panel should label chankan-ron in the header. View:\n%s",
-			view,
-		)
-	}
-	// And NOT plain RON header alongside (the kind word is exclusive).
-	// We check that "RON" appears only as part of "CHANKAN RON" — i.e.,
-	// the only occurrence is preceded by "CHANKAN ".
-	idx := strings.Index(view, "RON")
-	if idx > 0 && !strings.HasSuffix(view[:idx], "CHANKAN ") {
-		t.Errorf("plain RON appears outside CHANKAN RON. View:\n%s", view)
+	wantShown(t, view, "CHANKAN", 1)
+	if strings.Contains(view, "RON") { // one word says it all
+		t.Errorf("RON appears next to CHANKAN. View:\n%s", view)
 	}
 }
 
-// TestFloorTierFitsWorstCaseLayout exercises the Floor tier at its minimum
-// terminal size with a worst-case fixture — full hands on every seat, two
-// open melds on the human, max-cap ponds — and verifies that no rendered
-// line exceeds the terminal width.
-func TestFloorTierFitsWorstCaseLayout(t *testing.T) {
-	const width, height = 64, 24
-	for _, renderer := range renderers {
-		t.Run(fmt.Sprintf("%T", renderer), func(t *testing.T) {
-			gm := game.NewMatch(7)
-			cur := gm.CurrentGame()
-			fullHand := []tile.Tile{
-				{ID: tile.M1},
-				{ID: tile.M2},
-				{ID: tile.M3},
-				{ID: tile.P1},
-				{ID: tile.P2},
-				{ID: tile.P3},
-				{ID: tile.S1},
-				{ID: tile.S2},
-				{ID: tile.S3},
-				{ID: tile.M5},
-				{ID: tile.M6},
-				{ID: tile.M7},
-				{ID: tile.M9},
+// TestMeldsLieInFrontOfTheirSeat looks at which side of the console each meld is.
+func TestMeldsLieInFrontOfTheirSeat(t *testing.T) {
+	melds := map[game.Seat]string{
+		game.SeatEast:  "999s",
+		game.SeatSouth: "888s",
+		game.SeatWest:  "666s",
+		game.SeatNorth: "222s",
+	}
+	for _, size := range screenSizes {
+		t.Run(size.String(), func(t *testing.T) {
+			m, g := newTable(t)
+			for seat, meld := range melds {
+				g.SetTestHand(seat, tiles(t, "147m147s1234z"))
+				g.SetTestMeld(seat, game.Meld{
+					Kind: game.MeldPon, Tiles: tiles(t, meld), From: seat.Next(),
+				})
 			}
-			for _, s := range []game.Seat{
-				game.SeatEast, game.SeatSouth, game.SeatWest, game.SeatNorth,
-			} {
-				cur.SetTestHand(s, fullHand)
-			}
-			cur.SetTestMeld(game.SeatSouth, game.Meld{
-				Kind:  game.MeldPon,
-				Tiles: []tile.Tile{{ID: tile.P5}, {ID: tile.P5}, {ID: tile.P5}},
-				From:  game.SeatEast,
-			})
-			cur.SetTestMeld(game.SeatSouth, game.Meld{
-				Kind:  game.MeldPon,
-				Tiles: []tile.Tile{{ID: tile.S5}, {ID: tile.S5}, {ID: tile.S5}},
-				From:  game.SeatWest,
-			})
-
-			model := NewWithMatch(renderer, gm)
-			updated, _ := model.Update(tea.WindowSizeMsg{Width: width, Height: height})
-			mu := updated.(Model)
-			if tier := mu.tier(); tier != TierFloor {
-				t.Fatalf("expected TierFloor at %dx%d, got %v", width, height, tier)
-			}
-			view := mu.View().Content
-			if strings.Contains(view, "Terminal too small") {
-				t.Fatalf("Floor at %dx%d should render layout, not too-small notice. View:\n%s",
-					width, height, view)
-			}
-			for line := range strings.SplitSeq(view, "\n") {
-				if w := lipgloss.Width(line); w > width {
-					t.Errorf(
-						"Floor tier rendered line wider than terminal width %d (got %d). Line: %q",
-						width, w, line,
-					)
-				}
-			}
-		})
-	}
-}
-
-// TestEndPanelMaxTierFitsFourteenTileHandsWithMelds verifies that at the
-// Max tier (120×36) the end-of-hand reveal panel renders all four seats'
-// face-up hands plus an open meld per seat without any rendered line
-// exceeding the terminal width. Regression for the centered-wrapper
-// accommodation guarantee at the Max tier.
-func TestEndPanelMaxTierFitsFourteenTileHandsWithMelds(t *testing.T) {
-	m := game.NewMatch(7)
-	cur := m.CurrentGame()
-
-	// 13 concealed per seat; each seat has a single 3-tile open meld so the
-	// per-row render is `[seat-label] <13 concealed tiles> [marker]<3 meld
-	// tiles>`. Winner row carries 14 tiles so we can probe the worst-case row
-	// length too.
-	cur.SetTestHand(game.SeatEast, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.P1},
-		{ID: tile.P2},
-		{ID: tile.P3},
-		{ID: tile.S1},
-		{ID: tile.S2},
-		{ID: tile.S3},
-		{ID: tile.M5},
-		{ID: tile.M6},
-		{ID: tile.M7},
-		{ID: tile.M9},
-	})
-	cur.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.M4},
-		{ID: tile.P5},
-		{ID: tile.P5},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.P7},
-		{ID: tile.P8},
-		{ID: tile.S2},
-		{ID: tile.S3},
-		{ID: tile.S4},
-		{ID: tile.M9},
-		{ID: tile.M9},
-	})
-	cur.SetTestHand(game.SeatWest, []tile.Tile{
-		{ID: tile.M5},
-		{ID: tile.M6},
-		{ID: tile.M7},
-		{ID: tile.P1},
-		{ID: tile.P2},
-		{ID: tile.P3},
-		{ID: tile.S4},
-		{ID: tile.S5},
-		{ID: tile.S6},
-		{ID: tile.Haku},
-		{ID: tile.Haku},
-		{ID: tile.Hatsu},
-		{ID: tile.Chun},
-	})
-	cur.SetTestHand(game.SeatNorth, []tile.Tile{
-		{ID: tile.M7},
-		{ID: tile.M8},
-		{ID: tile.M9},
-		{ID: tile.P7},
-		{ID: tile.P8},
-		{ID: tile.P9},
-		{ID: tile.S7},
-		{ID: tile.S8},
-		{ID: tile.S9},
-		{ID: tile.Hatsu},
-		{ID: tile.Hatsu},
-		{ID: tile.NorthWind},
-		{ID: tile.NorthWind},
-	})
-	for _, seat := range []game.Seat{
-		game.SeatEast, game.SeatSouth, game.SeatWest, game.SeatNorth,
-	} {
-		cur.SetTestMeld(seat, game.Meld{
-			Kind:  game.MeldPon,
-			Tiles: []tile.Tile{{ID: tile.P1}, {ID: tile.P1}, {ID: tile.P1}},
-			From:  game.SeatEast,
-		})
-	}
-
-	cur.SetTestState(game.StateRoundOver{Outcome: game.OutcomeRon{
-		Winner: game.SeatSouth,
-		Loser:  game.SeatEast,
-		Tile:   tile.Tile{ID: tile.P5},
-		Result: &calc.Result{
-			YakuMatches: []yaku.Match{
-				{Name: "Pinfu", Han: 1},
-				{Name: "Tanyao", Han: 1},
-			},
-			Han:   2,
-			Fu:    30,
-			Award: score.Award{Han: 2, Fu: 30, Base: 480, Total: 2000},
-		},
-	}})
-
-	model := NewWithMatch(HanziRenderer{}, m)
-	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
-	model = updated.(Model)
-	updated, _ = model.Update(model.botTick())
-	mu := updated.(Model)
-	view := mu.View().Content
-
-	const maxTierWidth = 120
-	for line := range strings.SplitSeq(view, "\n") {
-		if w := lipgloss.Width(line); w > maxTierWidth {
-			t.Errorf(
-				"Max-tier end panel rendered line wider than %d cols (got %d). Line: %q",
-				maxTierWidth, w, line,
-			)
-		}
-	}
-	// Every seat label must appear so the four-row reveal is intact.
-	for _, label := range []string{"East", "South", "West", "North"} {
-		if !strings.Contains(view, label) {
-			t.Errorf("Max-tier end panel missing seat label %q. View:\n%s", label, view)
-		}
-	}
-	// All four [E] markers should be present (one per seat's meld).
-	if c := strings.Count(view, "[E]"); c < 4 {
-		t.Errorf("Max-tier end panel: expected at least 4 [E] meld markers, got %d. View:\n%s",
-			c, view)
-	}
-}
-
-// TestOpponentZonesUnchangedWithZeroMelds asserts that when no opponent
-// has any open melds, each zone has only its label and an optional pond,
-// with no blank line in place of the melds.
-func TestOpponentZonesUnchangedWithZeroMelds(t *testing.T) {
-	m := game.NewMatch(7)
-	model := NewWithMatch(HanziRenderer{}, m)
-
-	// With zero melds on each opponent, the zone output must NOT contain
-	// a doubled-newline pattern between label and pond/back-row that
-	// would only appear if the meld renderer added an empty line.
-	zones := []struct {
-		name string
-		out  string
-	}{
-		{"Kamicha", model.renderKamichaColumn()},
-		{"Shimocha", model.renderShimochaColumn()},
-		{"Toimen", model.renderToimenRow()},
-	}
-	for _, z := range zones {
-		if strings.Contains(z.out, "\n\n") {
-			t.Errorf(
-				"%s zone with zero melds contains \\n\\n; suggests meld-block "+
-					"insertion is leaking an empty line. Output:\n%s",
-				z.name, z.out,
-			)
-		}
-	}
-}
-
-// TestOpponentZonesIncludeMelds verifies that each opponent's zone in the
-// four-quadrant layout shows that seat's open melds between the seat label
-// and the seat's other content (back-row for Toimen, discard pond for
-// Kamicha and Shimocha).
-func TestOpponentZonesIncludeMelds(t *testing.T) {
-	cases := []struct {
-		name       string
-		seat       game.Seat
-		seatLabel  string
-		meldTileID uint8
-		fromSeat   game.Seat
-		fromMarker string
-	}{
-		{
-			"Kamicha · East", game.SeatEast, "Kamicha · East",
-			tile.P5, game.SeatSouth, "[S]",
-		},
-		{
-			"Toimen — North", game.SeatNorth, "Toimen — North",
-			tile.M1, game.SeatWest, "[W]",
-		},
-		{
-			"Shimocha · West", game.SeatWest, "Shimocha · West",
-			tile.P9, game.SeatEast, "[E]",
-		},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			m := game.NewMatch(7)
-			cur := m.CurrentGame()
-			cur.SetTestMeld(c.seat, game.Meld{
-				Kind: game.MeldPon,
-				Tiles: []tile.Tile{
-					{ID: c.meldTileID},
-					{ID: c.meldTileID},
-					{ID: c.meldTileID},
+			m = size.show(m)
+			screen, s := wantFit(t, m, size), m.draw()
+			for seat, inPlace := range map[game.Seat]func(place) bool{
+				game.SeatEast: func(at place) bool {
+					return at.row >= s.consoleRow && at.row < s.handRow && at.col < s.console
 				},
-				From: c.fromSeat,
-			})
-			model := NewWithMatch(HanziRenderer{}, m)
-			view := model.View().Content
-
-			label, marker := places(view, c.seatLabel), places(view, c.fromMarker)
-			if len(label) != 1 || len(marker) != 1 {
-				t.Fatalf("%d seat labels %q and %d markers %q, want 1 of each. View:\n%s",
-					len(label), c.seatLabel, len(marker), c.fromMarker, view)
-			}
-			if marker[0].row <= label[0].row {
-				t.Errorf("the meld is not below the seat label. View:\n%s", view)
-			}
-			shown := smallTiles(view, model.renderer, tile.New(c.meldTileID))
-			for i := range 3 {
-				want := place{marker[0].row, marker[0].col + len(c.fromMarker) + i*tileWidth}
-				if !slices.Contains(shown, want) {
-					t.Errorf("tile %d of the meld is not beside the marker. View:\n%s", i, view)
+				game.SeatWest: func(at place) bool {
+					return at.row >= s.consoleRow && at.row < s.handRow &&
+						at.col >= s.console+s.consoleWidth
+				},
+				game.SeatNorth: func(at place) bool { return at.row >= s.backsRow && at.row < s.topRow },
+				HumanSeat:      func(at place) bool { return at.row >= s.handRow-1 && at.row < s.railRow },
+			} {
+				found := smallTiles(screen, size.renderer, tiles(t, melds[seat])[0])
+				if len(found) != 3 {
+					t.Errorf("%d tiles in the meld of seat %d, want 3", len(found), seat)
 				}
+				for _, at := range found {
+					if !inPlace(at) {
+						t.Errorf("a tile of seat %d is at %v", seat, at)
+					}
+				}
+			}
+			if t.Failed() {
+				t.Log("\n" + screen)
 			}
 		})
 	}
@@ -2242,84 +1608,10 @@ func TestHumanKanLegalAcrossStates(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			g := c.setup()
 			m := NewWithGame(HanziRenderer{}, g)
-			if got := humanKanLegal(m); got != c.wantLegal {
-				t.Errorf("humanKanLegal() = %v, want %v", got, c.wantLegal)
+			if got := strings.Contains(keyNames(m.actionKeys()), "K"); got != c.wantLegal {
+				t.Errorf("a button for K = %v, want %v", got, c.wantLegal)
 			}
 		})
-	}
-}
-
-// TestActionFooterKLiveWhenAnkanEligible asserts that the action footer
-// styles `K Kan` with `liveKeyStyle` when the human has 4-of-a-kind in
-// AwaitingDiscard{Human} with no riichi.
-func TestActionFooterKLiveWhenAnkanEligible(t *testing.T) {
-	g := game.New(7)
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.P5},
-		{ID: tile.P5},
-		{ID: tile.P5},
-		{ID: tile.P5},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.M4},
-		{ID: tile.P2},
-		{ID: tile.P3},
-		{ID: tile.P4},
-		{ID: tile.S2},
-		{ID: tile.S3},
-		{ID: tile.S4},
-		{ID: tile.M9},
-	})
-	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
-
-	m := NewWithGame(HanziRenderer{}, g)
-	footer := m.renderFooter()
-	live := liveKeyStyle.Render("K Kan")
-	greyed := greyedKeyStyle.Render("K Kan")
-	if !strings.Contains(footer, live) {
-		t.Errorf("footer missing live-styled `K Kan`. Want substring %q.\nFooter: %q", live, footer)
-	}
-	if strings.Contains(footer, greyed) {
-		t.Errorf("footer contains greyed-styled `K Kan` when it should be live. Footer: %q", footer)
-	}
-}
-
-// TestActionFooterKGreyedWhenIneligible asserts that the action footer
-// styles `K Kan` with `greyedKeyStyle` when the human has neither ankan nor
-// shouminkan eligibility in AwaitingDiscard{Human}.
-func TestActionFooterKGreyedWhenIneligible(t *testing.T) {
-	g := game.New(7)
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.P5},
-		{ID: tile.P5},
-		{ID: tile.P5},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.M4},
-		{ID: tile.P2},
-		{ID: tile.P3},
-		{ID: tile.P4},
-		{ID: tile.S2},
-		{ID: tile.S3},
-		{ID: tile.S4},
-		{ID: tile.M1},
-		{ID: tile.M9},
-	})
-	g.SetTestState(game.StateAwaitingDiscard{Player: game.SeatSouth})
-
-	m := NewWithGame(HanziRenderer{}, g)
-	footer := m.renderFooter()
-	live := liveKeyStyle.Render("K Kan")
-	greyed := greyedKeyStyle.Render("K Kan")
-	if !strings.Contains(footer, greyed) {
-		t.Errorf(
-			"footer missing greyed-styled `K Kan`. Want substring %q.\nFooter: %q",
-			greyed,
-			footer,
-		)
-	}
-	if strings.Contains(footer, live) {
-		t.Errorf("footer contains live-styled `K Kan` when it should be greyed. Footer: %q", footer)
 	}
 }
 
@@ -2475,205 +1767,6 @@ func TestHandleKanGreyedDuringRiichi(t *testing.T) {
 	}
 	if len(m.game.Melds(game.SeatSouth)) != 0 {
 		t.Errorf("melds appended on K-during-riichi: %+v", m.game.Melds(game.SeatSouth))
-	}
-}
-
-// TestRenderOpponentMeldsZeroMeldCase asserts that a seat with no open melds
-// produces an empty string, so the layout stays the same without melds.
-func TestRenderOpponentMeldsZeroMeldCase(t *testing.T) {
-	g := game.New(7)
-	m := NewWithGame(HanziRenderer{}, g)
-
-	for _, seat := range []game.Seat{game.SeatEast, game.SeatNorth, game.SeatWest} {
-		if got := m.renderOpponentMelds(seat, defaultSideZoneWidth); got != "" {
-			t.Errorf("renderOpponentMelds(%v, %d) with no melds = %q, want empty",
-				seat, defaultSideZoneWidth, got)
-		}
-	}
-}
-
-// TestRenderOpponentMeldsFitsOnOneLine asserts that a seat with one pon
-// returns one line of tiles whose width fits within the zone budget and
-// contains the expected tiles + seat-source marker.
-func TestRenderOpponentMeldsFitsOnOneLine(t *testing.T) {
-	g := game.New(7)
-	g.SetTestMeld(game.SeatEast, game.Meld{
-		Kind:  game.MeldPon,
-		Tiles: []tile.Tile{{ID: tile.P5}, {ID: tile.P5}, {ID: tile.P5}},
-		From:  game.SeatSouth,
-	})
-	m := NewWithGame(HanziRenderer{}, g)
-
-	out := m.renderOpponentMelds(game.SeatEast, defaultSideZoneWidth)
-	if h := lipgloss.Height(out); h != 1 {
-		t.Errorf("1 pon is %d rows high, want 1:\n%s", h, out)
-	}
-	if w := lipgloss.Width(out); w > defaultSideZoneWidth {
-		t.Errorf("rendered width %d exceeds zone width %d. Output: %q",
-			w, defaultSideZoneWidth, out)
-	}
-	if n := len(smallTiles(out, m.renderer, tile.New(tile.P5))); n != 3 {
-		t.Errorf("output shows %d of the three 5p:\n%s", n, out)
-	}
-	if !strings.Contains(out, "[S]") {
-		t.Errorf("output missing [S] marker. Output: %q", out)
-	}
-}
-
-// TestRenderOpponentMeldsWrapsWhenTooWide asserts that two melds whose
-// combined width exceeds the zone budget wrap to two lines (one meld
-// per line) within the zone budget.
-func TestRenderOpponentMeldsWrapsWhenTooWide(t *testing.T) {
-	g := game.New(7)
-	g.SetTestMeld(game.SeatEast, game.Meld{
-		Kind:  game.MeldPon,
-		Tiles: []tile.Tile{{ID: tile.P5}, {ID: tile.P5}, {ID: tile.P5}},
-		From:  game.SeatSouth,
-	})
-	g.SetTestMeld(game.SeatEast, game.Meld{
-		Kind:  game.MeldPon,
-		Tiles: []tile.Tile{{ID: tile.M1}, {ID: tile.M1}, {ID: tile.M1}},
-		From:  game.SeatWest,
-	})
-	m := NewWithGame(HanziRenderer{}, g)
-
-	out := m.renderOpponentMelds(game.SeatEast, defaultSideZoneWidth)
-	lines := strings.Split(out, "\n")
-	if len(lines) != 2 {
-		t.Fatalf("%d rows after wrap, want 2 lines of tiles. Output:\n%s", len(lines), out)
-	}
-	for i, line := range lines {
-		if w := lipgloss.Width(line); w > defaultSideZoneWidth {
-			t.Errorf("line %d width %d exceeds zone width %d. Line: %q",
-				i, w, defaultSideZoneWidth, line)
-		}
-	}
-}
-
-// TestRenderOpponentMeldsTruncatesWithKMore asserts that 4 ankans overflow even
-// the 2-line wrap of a side zone and produce a `+K more` suffix on a third line.
-func TestRenderOpponentMeldsTruncatesWithKMore(t *testing.T) {
-	g := game.New(7)
-	for _, id := range []uint8{tile.EastWind, tile.SouthWind, tile.WestWind, tile.NorthWind} {
-		g.SetTestMeld(game.SeatEast, game.Meld{
-			Kind:    game.MeldKan,
-			KanKind: game.KanAnkan,
-			Tiles:   []tile.Tile{{ID: id}, {ID: id}, {ID: id}, {ID: id}},
-		})
-	}
-	m := NewWithGame(HanziRenderer{}, g)
-
-	out := m.renderOpponentMelds(game.SeatEast, defaultSideZoneWidth)
-	lines := strings.Split(out, "\n")
-	if len(lines) != 3 {
-		t.Fatalf("%d rows, want 2 lines of tiles and +K more. Output:\n%s", len(lines), out)
-	}
-	if last := plain(lines[len(lines)-1]); !strings.HasPrefix(last, "+2 more") {
-		t.Errorf("the last row is %q, want +2 more", last)
-	}
-}
-
-func TestRenderMeldsRendersCorrectSeatMelds(t *testing.T) {
-	g := game.New(7)
-	// Plant a pon of M1 from South onto SeatEast.
-	g.SetTestMeld(game.SeatEast, game.Meld{
-		Kind:  game.MeldPon,
-		Tiles: []tile.Tile{{ID: tile.M1}, {ID: tile.M1}, {ID: tile.M1}},
-		From:  game.SeatSouth,
-	})
-	// Plant an ankan of EastWind onto SeatNorth.
-	g.SetTestMeld(game.SeatNorth, game.Meld{
-		Kind:    game.MeldKan,
-		KanKind: game.KanAnkan,
-		Tiles: []tile.Tile{
-			{ID: tile.EastWind},
-			{ID: tile.EastWind},
-			{ID: tile.EastWind},
-			{ID: tile.EastWind},
-		},
-	})
-
-	m := NewWithGame(HanziRenderer{}, g)
-
-	count := func(melds []string, id uint8) int {
-		return len(smallTiles(strings.Join(melds, "\n"), m.renderer, tile.New(id)))
-	}
-
-	eastMelds := m.renderMelds(game.SeatEast)
-	if n := count(eastMelds, tile.M1); n != 3 {
-		t.Errorf("renderMelds(SeatEast) shows %d of the three 1m. Output:\n%s", n, eastMelds)
-	}
-	if !strings.Contains(eastMelds[0], "[S]") {
-		t.Errorf(
-			"renderMelds(SeatEast) missing [S] marker (called from South). Output:\n%s",
-			eastMelds,
-		)
-	}
-
-	northMelds := m.renderMelds(game.SeatNorth)
-	if n := count(northMelds, tile.EastWind); n != 4 {
-		t.Errorf("renderMelds(SeatNorth) shows %d of the four East. Output:\n%s", n, northMelds)
-	}
-	if !strings.Contains(northMelds[0], "[A]") {
-		t.Errorf(
-			"renderMelds(SeatNorth) missing [A] marker for ankan. Output:\n%s",
-			northMelds,
-		)
-	}
-
-	// Cross-seat isolation: SeatEast's output must NOT contain SeatNorth's tiles.
-	if n := count(eastMelds, tile.EastWind); n != 0 {
-		t.Errorf(
-			"renderMelds(SeatEast) leaked SeatNorth's EastWind tiles. Output:\n%s",
-			eastMelds,
-		)
-	}
-}
-
-func TestRenderHandWrapsMeldsWhenRowExceeds80Columns(t *testing.T) {
-	g := game.New(7)
-	g.SetTestHand(game.SeatSouth, []tile.Tile{
-		{ID: tile.M1},
-		{ID: tile.M2},
-		{ID: tile.M3},
-		{ID: tile.P4},
-		{ID: tile.P5},
-		{ID: tile.P6},
-		{ID: tile.S7},
-		{ID: tile.S8},
-		{ID: tile.S9},
-		{ID: tile.M4},
-		{ID: tile.M5},
-		{ID: tile.SouthWind},
-		{ID: tile.SouthWind},
-	})
-	for _, id := range []uint8{tile.EastWind, tile.SouthWind, tile.WestWind, tile.NorthWind} {
-		g.SetTestMeld(game.SeatSouth, game.Meld{
-			Kind:    game.MeldKan,
-			KanKind: game.KanAnkan,
-			Tiles:   []tile.Tile{{ID: id}, {ID: id}, {ID: id}, {ID: id}},
-		})
-	}
-
-	m := NewWithGame(HanziRenderer{}, g)
-	out := m.renderHand()
-
-	east := smallTiles(out, m.renderer, tile.New(tile.EastWind))
-	if len(east) != 4 || east[0].row <= handRows {
-		t.Fatalf(
-			"renderHand with 4 ankans + 13 concealed should put the ankans below the hand, after an empty row. Output:\n%s",
-			out,
-		)
-	}
-	for line := range strings.SplitSeq(out, "\n") {
-		if w := lipgloss.Width(line); w > defaultTierWidth {
-			t.Errorf(
-				"rendered line width %d exceeds Default-tier width %d. Line: %q",
-				w,
-				defaultTierWidth,
-				line,
-			)
-		}
 	}
 }
 

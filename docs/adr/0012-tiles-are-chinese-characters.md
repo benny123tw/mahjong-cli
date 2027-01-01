@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 2026-12-31. Replaces the Unicode mahjong symbols of 2026-04-26.
+Accepted on 2026-12-31. Replaces the Unicode mahjong symbols of 2026-04-26. Changed on 2027-01-01: the tiles lie on a table. The ASCII tiles are cards too, and the selected tile is higher than the others.
 
 ## Context
 
@@ -18,9 +18,9 @@ A symbol also has only one colour, and a red five looked the same as a normal fi
 
 - A tile is a small card made of ordinary Chinese characters on an ivory background. The number is above the suit: 萬, 筒, or 索.
 - Every tile is four columns wide. A tile in a hand has two rows. A discard or a tile in a meld has one row and an Arabic number, such as `5萬`.
-- The cards have no border. Two hands above each other therefore need an empty row between them.
-- A red five is red and underlined. The selected tile is yellow and has a thicker left edge. Both the underline and the edge show without colour.
-- `--ascii` draws the tiles as boxes with codes such as `5p`. It is for terminals or fonts without Chinese characters.
+- The cards have no border. Each one has a thin left edge. A tile in a hand also has a front edge below it, which is half a row high.
+- A red five is red and underlined. The selected tile lies one row higher than the others. Both the underline and the row show without colour.
+- `--ascii` writes codes such as `5p` on the same cards. It is for players who do not read the characters, and for fonts without them.
 
 We rejected these alternatives:
 
@@ -31,7 +31,7 @@ We rejected these alternatives:
 ## Consequences
 
 - A Chinese character is two columns wide in every terminal, so the columns line up.
-- The edge of a card is a block character, which a terminal can also be set to draw two columns wide. With `RUNEWIDTH_EASTASIAN=1`, the edges are ASCII characters, so the cards keep their width there.
+- The edges of a card are block characters, which a terminal can also be set to draw two columns wide. With `RUNEWIDTH_EASTASIAN=1`, the left edge is an ASCII character and the front edge is not there, so the cards keep their width.
 - Pin and sou tiles show their names, not their circles and bamboo sticks.
-- The hand needs one more row, and a discard needs one more column, than with the symbols. The smallest terminal is now 64x24 for both styles. See [0011](0011-layout-uses-discrete-tiers.md).
+- The hand needs more rows, and a discard needs one more column, than with the symbols. The smallest terminal is now 64x24 for both styles. See [0011](0011-layout-uses-discrete-tiers.md).
 - The player has to read the numbers, suits, and honors in Chinese, or use `--ascii`.

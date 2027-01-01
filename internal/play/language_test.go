@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
@@ -24,7 +25,11 @@ func TestTileNamesFollowTheLanguageAndTheTiles(t *testing.T) {
 		{ASCIIRenderer{}, &text.TraditionalChinese, "5p 0p 1z 7z"},
 	} {
 		m := Model{renderer: tt.renderer}.WithLanguage(tt.language)
-		if got := m.tileNames(names); got != tt.want {
+		got := make([]string, len(names))
+		for i, x := range names {
+			got[i] = m.tileName(x)
+		}
+		if got := strings.Join(got, " "); got != tt.want {
 			t.Errorf("%T in %s: %q, want %q", tt.renderer, tt.language.Code, got, tt.want)
 		}
 	}
@@ -126,9 +131,9 @@ func TestChineseStandingsShowNoEnglish(t *testing.T) {
 		eastOnly     bool
 		hand, points int
 	}{
-		chinese.ReasonHanchan:                {false, 7, 25000},
-		chinese.ReasonEastOnly:               {true, 3, 25000},
-		fmt.Sprintf(chinese.ReasonTobi, "西"): {false, 0, 500},
+		chinese.ReasonHanchan:                    {false, 7, 25000},
+		chinese.ReasonEastOnly:                   {true, 3, 25000},
+		fmt.Sprintf(chinese.ReasonTobi, "下家（西）"): {false, 0, 500},
 	} {
 		t.Run(want, func(t *testing.T) {
 			gm := game.NewMatchWithOptions(1, game.MatchOptions{EastOnly: tt.eastOnly})
@@ -141,7 +146,7 @@ func TestChineseStandingsShowNoEnglish(t *testing.T) {
 			screen := plain(resize(pressKey(t, m, "enter"), 64, 24).View().Content)
 			wantNoEnglish(t, screen)
 			wantShown(t, screen, want, 1)
-			wantShown(t, screen, chinese.QuitStandings, 1)
+			wantShown(t, screen, " Q  "+chinese.KeyQuit, 1)
 		})
 	}
 }
@@ -155,5 +160,7 @@ func TestAWinNamesTheYakuInTheLanguage(t *testing.T) {
 		Discard: tile.New(tile.S9), Discarder: game.SeatEast,
 	})
 	m = pressKey(t, resize(m.WithLanguage(&text.TraditionalChinese), 80, 24), "r")
-	wantShown(t, plain(m.View().Content), "役: 立直 1", 1)
+	screen := plain(m.View().Content)
+	wantShown(t, screen, "立直", 1)
+	wantShown(t, screen, "1 翻", 1)
 }

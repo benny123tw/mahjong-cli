@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
 	"github.com/benny123tw/mahjong-cli/internal/play"
@@ -443,6 +444,21 @@ func TestMatchFollowsTheTerminalSize(t *testing.T) {
 	checkMatch(t, m, randomTestSeed, defaultRules)
 }
 
+// TestMatchFollowsTheColorsOfTheTerminal covers the message before the match, which Bubble
+// Tea sends only once, and a change during the match.
+func TestMatchFollowsTheColorsOfTheTerminal(t *testing.T) {
+	gray := tea.ColorProfileMsg{Profile: colorprofile.ASCII}
+	color := regexp.MustCompile(`\x1b\[[0-9;]*[34]8;`)
+	m, _ := press(t, send(t, newMenu(t), gray), "enter enter")
+	if got := m.View().Content; color.MatchString(got) {
+		t.Errorf("a terminal without colors gets %q", color.FindString(got))
+	}
+	m = send(t, m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
+	if got := m.View().Content; !color.MatchString(got) {
+		t.Error("the table has no colors")
+	}
+}
+
 // everyScreen returns a menu on each of its screens.
 func everyScreen(t *testing.T) map[string]Model {
 	t.Helper()
@@ -478,7 +494,7 @@ func TestSmallestTerminal(t *testing.T) {
 			}
 			for _, size := range []tea.WindowSizeMsg{{Width: 63, Height: 24}, {Width: 64, Height: 23}} {
 				m = send(t, m, size)
-				table, _ := play.New(play.HanziRenderer{}).Update(size)
+				table, _ := play.NewWithMatch(play.HanziRenderer{}, game.NewMatch(1)).Update(size)
 				if got, want := m.View().Content, table.View().Content; got != want {
 					t.Errorf("at %v the menu says %q, the play screen %q", size, got, want)
 				}
@@ -511,15 +527,13 @@ func TestKeysDoNothingBehindTheSizeNotice(t *testing.T) {
 }
 
 // TestScreensFitWithWideArrows runs the test above in a new process, because
-// lipgloss reads the setting only when the program starts. The boxes of the ASCII
-// tiles are too wide there.
+// lipgloss reads the setting only when the program starts.
 func TestScreensFitWithWideArrows(t *testing.T) {
 	cmd := exec.CommandContext(
 		t.Context(),
 		os.Args[0],
 		"-test.v",
 		"-test.run=^TestSmallestTerminal$",
-		"-test.skip=/ascii",
 	)
 	cmd.Env = append(os.Environ(), "RUNEWIDTH_EASTASIAN=1")
 	out, err := cmd.CombinedOutput()

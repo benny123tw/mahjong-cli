@@ -7,8 +7,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
+	"github.com/benny123tw/mahjong-cli/internal/paint"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/calc"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/hand"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/score"
@@ -181,20 +183,18 @@ func TestGuideShowsEveryYakuOnEveryTerminal(t *testing.T) {
 			g.SetTestState(game.StateAwaitingDiscard{Player: HumanSeat})
 			m = size.show(m)
 			for _, e := range guideEntries {
-				screen := wantFit(t, openGuide(t, m, e).View().Content, size)
-				wantShown(t, screen, "▸ "+size.language.YakuName(e.name)+" ", 1)
-				wantShown(t, screen, e.value(size.language), 1)
-				wantShown(t, screen, size.language.GuideKeys, 1)
+				screen := wantFit(t, openGuide(t, m, e), size)
+				wantShown(t, screen, paint.Mark.Bar+" "+size.language.YakuName(e.name)+" ", 1)
+				closed, open := e.value(size.language)
+				wantShown(t, screen, closed+"  "+open, 1)
+				wantShown(t, screen, "Y "+size.language.KeyClose, 1)
 				for _, tab := range size.language.GuideTabs {
 					wantShown(t, screen, tab, 1)
 				}
-				wantRule(t, screen, size.language, e.name)
-				for x, n := range countTiles(slices.Concat(e.example...)) {
-					if got := len(smallTiles(screen, size.renderer, x)); got != n {
-						t.Errorf("%d %s in the example, want %d", got, x, n)
-					}
-				}
-				if got := len(handTiles(screen, size.renderer, tile.New(tile.EastWind))); got != 3 {
+				window := guideWindow(screen, size)
+				wantRule(t, window, size.language, e.name)
+				wantExample(t, window, size.renderer, e)
+				if got := len(handTiles(screen, size.renderer, tile.New(tile.EastWind))); got < 3 {
 					t.Errorf("%d 1z in the hand, want 3", got)
 				}
 				if size.language == &text.TraditionalChinese {
@@ -208,21 +208,65 @@ func TestGuideShowsEveryYakuOnEveryTerminal(t *testing.T) {
 	}
 }
 
-// wantRule checks that the screen shows the whole rule, which can have a second line.
-func wantRule(t *testing.T, screen string, language *text.Texts, name string) {
+// guideWindow returns the columns of the guide, in the rows between the first one and the
+// hand.
+func guideWindow(screen string, size screenSize) string {
+	l := newLayout(size.width, size.height)
+	width := min(guideWidth, l.table)
+	rows := strings.Split(screen, "\n")[1 : l.handRow-1]
+	for i, row := range rows {
+		rows[i] = ansi.Truncate(fromColumn(row, (l.table-width)/2), width, "")
+	}
+	return strings.Join(rows, "\n")
+}
+
+// wantExample checks that the window shows the example, with large tiles unless it has
+// more than one row of them.
+func wantExample(t *testing.T, window string, r Renderer, e guideEntry) {
 	t.Helper()
-	rule := language.YakuRules[name]
-	if language == &text.TraditionalChinese {
-		for line := range strings.SplitSeq(rule, "\n") {
-			wantShown(t, screen, " "+line+" ", 1)
+	large, small := 0, 0
+	for x, n := range countTiles(slices.Concat(e.example...)) {
+		inHand, other := len(handTiles(window, r, x)), len(smallTiles(window, r, x))
+		if inHand+other != n {
+			t.Errorf("%d %s in the example, want %d", inHand+other, x, n)
 		}
-		return
+		large, small = large+inHand, small+other
 	}
-	var words []string
-	for line := range strings.SplitSeq(screen, "\n") {
-		words = append(words, strings.Fields(strings.Trim(strings.TrimSpace(line), "│|"))...)
+	if want := len(slices.Concat(e.example...)); want == 14 && large != want {
+		t.Errorf("%d large and %d small tiles in the example", large, small)
 	}
-	wantShown(t, strings.Join(words, " "), rule, 1)
+}
+
+// wantRule checks that the window shows the whole rule, which can have more lines.
+func wantRule(t *testing.T, window string, language *text.Texts, name string) {
+	t.Helper()
+	space := " "
+	if language == &text.TraditionalChinese {
+		space = "" // it has no spaces between the words, and none where a line ends
+	}
+	join := func(words string) string { return strings.Join(strings.Fields(words), space) }
+
+	// The rule is in the same column as the value, two rows below the tabs and the value.
+	value, _ := entryNamed(t, name).value(language)
+	rows := strings.Split(window, "\n")
+	tabs := slices.IndexFunc(rows, func(row string) bool {
+		return strings.Contains(row, language.GuideTabs[3]+" ")
+	})
+	before, _, found := strings.Cut(rows[tabs+2], "  "+value)
+	if !found {
+		t.Fatalf("no value of %s in %q", name, rows[tabs+2])
+	}
+	var rule []string
+	for _, row := range rows[tabs+4:] {
+		line := fromColumn(row, lipgloss.Width(before)+2)
+		if strings.TrimSpace(line) == "" {
+			break
+		}
+		rule = append(rule, line)
+	}
+	if got, want := join(strings.Join(rule, " ")), join(language.YakuRules[name]); got != want {
+		t.Errorf("the rule is %q, want %q", got, want)
+	}
 }
 
 // TestGuideFitsAboveEveryHand covers the hands that need more rows. Riichi has no
@@ -241,14 +285,14 @@ func TestGuideFitsAboveEveryHand(t *testing.T) {
 				}
 				g.SetTestState(game.StateAwaitingDiscard{Player: HumanSeat})
 				m = openGuide(t, size.show(m), entryNamed(t, "Riichi"))
-				screen := wantFit(t, m.View().Content, size)
-				wantShown(t, screen, size.language.GuideKeys, 1)
-				for x, n := range countTiles(held) {
-					if got := len(handTiles(screen, size.renderer, x)); got != n {
-						t.Errorf("%d %s in the hand, want %d", got, x, n)
-					}
+				screen := wantFit(t, m, size)
+				wantShown(t, screen, "Y "+size.language.KeyClose, 1)
+				wantHand(t, screen, size.renderer, held)
+				if got := len(
+					smallTiles(screen, size.renderer, tile.New(tile.P5)),
+				); got < countTiles(meldTiles(melds))[tile.New(tile.P5)] {
+					t.Errorf("%d 5p, the melds have more", got)
 				}
-				wantFives(t, screen, size.renderer, fives(melds))
 				if t.Failed() {
 					t.Log("\n" + screen)
 				}
@@ -290,17 +334,24 @@ func TestGuideShowsTheFinalHand(t *testing.T) {
 				m, g := newTable(t)
 				g.SetTestHand(HumanSeat, tiles(t, tt.held))
 				m = openGuide(t, size.show(endHand(t, m, tt.outcome)), entryNamed(t, "Riichi"))
-				screen := wantFit(t, m.View().Content, size)
-				want := countTiles(tiles(t, waiting))
-				want[win] = tt.wins
-				for x, n := range want {
-					if got := len(handTiles(screen, size.renderer, x)); got != n {
-						t.Errorf("%d %s in the hand, want %d", got, x, n)
+				screen := wantFit(t, m, size)
+				want := tiles(t, waiting)
+				for range tt.wins {
+					want = append(want, win)
+				}
+				wantHand(t, screen, size.renderer, want)
+				if tt.wins > 0 {
+					at := theOnly(t, win, handTiles(screen, size.renderer, win))
+					if raised := at.row == m.draw().handRow-1; raised != tt.selected {
+						t.Errorf("the winning tile is raised = %v, want %v", raised, tt.selected)
 					}
 				}
-				marked := places(screen, plain(size.renderer.Tile(win, true)))
-				if size.renderer == (HanziRenderer{}) && (len(marked) == 1) != tt.selected {
-					t.Errorf("%d marked winning tiles, want one = %v", len(marked), tt.selected)
+				// The panel is as wide as the terminal, so the window is in the middle of it.
+				tabs := strings.Split(screen, "\n")[places(screen, size.language.GuideTabs[0])[0].row]
+				before, _, _ := strings.Cut(tabs, paint.Mark.Bar)
+				column := (size.width - min(guideWidth, size.width)) / 2
+				if got := lipgloss.Width(before); got != column {
+					t.Errorf("the window starts in column %d, want %d", got, column)
 				}
 				if t.Failed() {
 					t.Log("\n" + screen)
@@ -310,18 +361,35 @@ func TestGuideShowsTheFinalHand(t *testing.T) {
 	}
 }
 
-// TestGuideWindowKeepsItsSize also covers the time before the first size message.
-func TestGuideWindowKeepsItsSize(t *testing.T) {
+// TestGuideWindowKeepsItsPlace looks at the tabs and at the last row of the window. It also
+// covers the time before the first size message.
+func TestGuideWindowKeepsItsPlace(t *testing.T) {
 	table, _ := newTable(t)
 	for name, m := range map[string]Model{
 		"no size": table, "64x24": resize(table, 64, 24), "120x36": resize(table, 120, 36),
 	} {
 		t.Run(name, func(t *testing.T) {
-			want := lipgloss.Height(pressKey(t, m, "y").renderGuide())
+			window := func(m Model) [2]int {
+				first, last := -1, -1
+				for i, row := range strings.Split(plain(m.View().Content), "\n") {
+					if !strings.HasPrefix(strings.TrimLeft(row, " "), paint.Mark.Bar) {
+						continue
+					}
+					if first < 0 {
+						first = i
+					}
+					last = i
+				}
+				return [2]int{first, last}
+			}
+			want := window(pressKey(t, m, "y"))
+			if want[1]-want[0] < guideChrome {
+				t.Fatalf("the window is in the rows %v:\n%s", want,
+					plain(pressKey(t, m, "y").View().Content))
+			}
 			for _, e := range guideEntries {
-				screen := openGuide(t, m, e).renderGuide()
-				if got := lipgloss.Height(screen); got != want {
-					t.Errorf("%s: %d rows, want %d", e.name, got, want)
+				if got := window(openGuide(t, m, e)); got != want {
+					t.Errorf("%s: the window is in the rows %v, want %v", e.name, got, want)
 				}
 			}
 		})
@@ -485,24 +553,30 @@ func TestGuideDoesNotOpenEverywhere(t *testing.T) {
 	})
 }
 
-// TestCallFooterDropsTheGuideWhenItIsTooLong covers the longest call footer, with a
-// hand in furiten.
-func TestCallFooterDropsTheGuideWhenItIsTooLong(t *testing.T) {
+// TestKeyHintsGiveWayToTheButtons covers the longest row with buttons. The hint of the
+// guide can go, but the key still works.
+func TestKeyHintsGiveWayToTheButtons(t *testing.T) {
 	for _, size := range screenSizes {
 		t.Run(size.String(), func(t *testing.T) {
 			m, g := newTable(t)
-			g.SetTestHand(HumanSeat, tiles(t, tenpai))
-			g.SetTestPond(HumanSeat, tiles(t, "6s"))
-			openForClaims(t, g, game.SeatEast, "9s")
+			g.SetTestHand(HumanSeat, tiles(t, "45556s234678m22p"))
+			openForClaims(t, g, game.SeatEast, "5s")
 			m = size.show(m)
-			footer := wantFit(t, m.RenderCallFooter(), size)
-			wantShown(t, footer, size.language.CallRonFuriten, 1)
-			wantShown(t, footer, size.language.CallPeek, 1)
-			if got := strings.Contains(footer, size.language.CallYaku); got != (size.width > 64) {
-				t.Errorf("shows the guide = %v on %d columns: %s", got, size.width, footer)
+			if got := keyNames(m.actionKeys()); got != "R P C K Space" {
+				t.Fatalf("the buttons are %q, want all of them", got)
+			}
+			wantFit(t, m, size)
+			for _, button := range m.actionKeys() {
+				wantShown(t, rail(m), " "+button.Name+"  "+button.Label+" ", 1)
+			}
+			if size.width > minWidth {
+				wantShown(t, rail(m), "Q "+size.language.KeyQuit, 1)
 			}
 			if !pressKey(t, m, "y").guide.open {
 				t.Error("y does not open the guide")
+			}
+			if t.Failed() {
+				t.Log("\n" + rail(m))
 			}
 		})
 	}
@@ -510,17 +584,19 @@ func TestCallFooterDropsTheGuideWhenItIsTooLong(t *testing.T) {
 
 func TestGuideValues(t *testing.T) {
 	for name, want := range map[string][2]string{
-		"Pinfu":         {"1 han · closed hand only", "1 翻 · 門前清限定"},
-		"Tanyao":        {"1 han", "1 翻"},
-		"Ittsuu":        {"2 han · open 1", "2 翻 · 副露 1 翻"},
-		"Chinitsu":      {"6 han · open 5", "6 翻 · 副露 5 翻"},
-		"Daisangen":     {"Yakuman", "役滿"},
-		"Kokushi musou": {"Yakuman · closed hand only", "役滿 · 門前清限定"},
+		"Pinfu":         {"1 han / closed hand only", "1 翻 / 門前清限定"},
+		"Tanyao":        {"1 han / ", "1 翻 / "},
+		"Ittsuu":        {"2 han / open 1 han", "2 翻 / 副露 1 翻"},
+		"Chinitsu":      {"6 han / open 5 han", "6 翻 / 副露 5 翻"},
+		"Daisangen":     {"Yakuman / ", "役滿 / "},
+		"Kokushi musou": {"Yakuman / closed hand only", "役滿 / 門前清限定"},
 	} {
 		e := entryNamed(t, name)
-		got := [2]string{e.value(&text.English), e.value(&text.TraditionalChinese)}
-		if got != want {
-			t.Errorf("%s: %q, want %q", name, got, want)
+		for i, language := range []*text.Texts{&text.English, &text.TraditionalChinese} {
+			closed, open := e.value(language)
+			if got := closed + " / " + open; got != want[i] {
+				t.Errorf("%s: %q, want %q", name, got, want[i])
+			}
 		}
 	}
 }

@@ -34,8 +34,3 @@ func (m Model) handleKan() Model {
 	m.peekVisible = false
 	return m.focusDrawnTile()
 }
-
-// humanKanLegal reports whether the human can declare an ankan or shouminkan.
-func humanKanLegal(m Model) bool {
-	return m.game != nil && len(m.game.SelfKans(HumanSeat)) > 0
-}

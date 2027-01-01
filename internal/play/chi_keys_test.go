@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
@@ -42,11 +41,9 @@ func TestChiKeyLetsTheHumanChoose(t *testing.T) {
 
 				pair := tiles(t, want)
 				entry := fmt.Sprintf(
-					"[%d] %s%s", i+1, m.renderer.SmallTile(pair[0]), m.renderer.SmallTile(pair[1]),
+					" %d %s%s", i+1, smallText(m.renderer, pair[0]), smallText(m.renderer, pair[1]),
 				)
-				if footer := m.renderFooter(); !strings.Contains(plain(footer), plain(entry)) {
-					t.Errorf("footer = %q, want %q", plain(footer), plain(entry))
-				}
+				wantShown(t, rail(m), entry, 1)
 
 				m = pressKey(t, m, strconv.Itoa(i+1))
 				melds := g.Melds(HumanSeat)
@@ -60,9 +57,7 @@ func TestChiKeyLetsTheHumanChoose(t *testing.T) {
 				if !m.isHumanDiscard() {
 					t.Errorf("state = %#v, want the human's discard", g.State())
 				}
-				if footer := plain(m.renderFooter()); !strings.Contains(footer, "D Disc") {
-					t.Errorf("footer = %q, want the action keys", footer)
-				}
+				wantShown(t, rail(m), " D  Discard ", 1)
 			})
 		}
 	}
@@ -81,11 +76,11 @@ func TestChiMenuIgnoresOtherKeys(t *testing.T) {
 	m, _ := chiWindow(t, "34556m47p147s123z", "5m")
 	before := fingerprint(m)
 	m = pressKey(t, m, "c")
-	menu := m.renderFooter()
+	menu := rail(m)
 	for _, key := range []string{"3", "9", "0", "p", "k", "r", "d", "t", "?", "h"} {
 		m = pressKey(t, m, key)
-		if fingerprint(m) != before || m.renderFooter() != menu {
-			t.Fatalf("%s acts in the menu: %#v, %q", key, m.game.State(), plain(m.renderFooter()))
+		if fingerprint(m) != before || rail(m) != menu {
+			t.Fatalf("%s acts in the menu: %#v, %q", key, m.game.State(), rail(m))
 		}
 	}
 }
@@ -94,10 +89,10 @@ func TestChiMenuGoesBackToTheCallWindow(t *testing.T) {
 	for _, key := range []string{" ", "c"} {
 		t.Run("key "+key, func(t *testing.T) {
 			m, g := chiWindow(t, "34667m147p147s12z", "5m")
-			before, calls := fingerprint(m), m.renderFooter()
+			before, calls := fingerprint(m), rail(m)
 			m = pressKey(t, pressKey(t, m, "c"), key)
-			if fingerprint(m) != before || m.renderFooter() != calls {
-				t.Fatalf("%#v, %q, want the call window", g.State(), plain(m.renderFooter()))
+			if fingerprint(m) != before || rail(m) != calls {
+				t.Fatalf("%#v, %q, want the call window", g.State(), rail(m))
 			}
 			m = pressKey(t, m, " ")
 			if fingerprint(m) == before || len(g.Melds(HumanSeat)) > 0 {
@@ -112,9 +107,10 @@ func TestChiMenuFitsTheTerminal(t *testing.T) {
 		t.Run(size.String(), func(t *testing.T) {
 			m, _ := chiWindow(t, "34667m147p147s12z", "5m")
 			m = pressKey(t, size.show(m), "c")
-			screen := wantFit(t, m.renderLayout(), size)
-			wantShown(t, screen, "[3] ", 1)
-			wantShown(t, screen, size.language.ChooseChiBack, 1)
+			wantFit(t, m, size)
+			wantTiles(t, rail(m), size.renderer, tiles(t, "344667m"))
+			wantShown(t, rail(m), size.language.ChooseChi, 1)
+			wantShown(t, rail(m), " Space  "+size.language.KeyBack, 1)
 		})
 	}
 }
