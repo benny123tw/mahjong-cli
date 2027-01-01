@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
+	"github.com/benny123tw/mahjong-cli/internal/paint"
 	"github.com/benny123tw/mahjong-cli/internal/play"
 )
 
@@ -28,7 +28,7 @@ func openMainMenu(m Model) mainMenu {
 
 func (s mainMenu) rows(m Model) []row {
 	t := m.texts()
-	saved := row{label: t.Continue, off: true}
+	saved := row{label: t.Continue, value: t.NoSave, off: true}
 	switch {
 	case m.unusable:
 		saved.value = t.CannotRead
@@ -42,7 +42,7 @@ func (s mainMenu) rows(m Model) []row {
 		mainContinue: saved,
 		mainNewGame:  {label: t.NewGame},
 		mainSettings: {label: t.Settings},
-		mainQuit:     {label: t.Quit},
+		mainQuit:     {label: t.KeyQuit},
 	}
 }
 
@@ -72,7 +72,10 @@ func (s mainMenu) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (s mainMenu) view(m Model) string {
-	t := m.texts()
-	title := lipgloss.PlaceHorizontal(lipgloss.Width(t.MainKeys), lipgloss.Center, t.Title)
-	return m.page(title, s.rows(m), s.cursor, t.MainKeys)
+	return m.draw(page{
+		rows: s.rows(m), cursor: s.cursor,
+		keys: []paint.Key{
+			m.moveKey(), m.confirmKey(), {Name: "Q", Label: m.texts().KeyQuit},
+		},
+	})
 }

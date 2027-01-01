@@ -24,7 +24,7 @@ Four of them are easy to break by accident:
 - `internal/game` must not import the TUI ([0001](docs/adr/0001-engine-does-not-know-the-tui.md)).
 - A seat is a place at the table, not a wind ([0006](docs/adr/0006-match-outlives-the-hand.md)). Use `Game.SeatWindFor` for the wind.
 - Only `internal/game/legality.go` answers whether a seat may win, call, or declare a kan. It uses the tile checks in `call.go` ([0007](docs/adr/0007-the-engine-owns-legality.md)).
-- Every text on a screen is a field of `text.Texts`, in every language ([0014](docs/adr/0014-screens-have-languages.md)). Measure it with `lipgloss.Width`, not with `len`.
+- Every text on a screen is a field of `text.Texts`, in every language, except the name of the game on the menu ([0014](docs/adr/0014-screens-have-languages.md)). Measure it with `lipgloss.Width`, not with `len`.
 
 To draw on a screen, use the canvas and the palette of `internal/paint` ([0015](docs/adr/0015-screens-are-painted-on-a-canvas.md)). Gold and red have a meaning, and nothing may depend on a color alone.
 

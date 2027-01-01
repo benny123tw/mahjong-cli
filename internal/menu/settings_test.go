@@ -15,11 +15,11 @@ import (
 )
 
 const (
-	rowChinese = "▸ Tiles        ‹ Chinese ›"
-	rowASCII   = "▸ Tiles        ‹ ASCII ›"
+	rowChinese = "▌ Tiles ‹ Chinese ›"
+	rowASCII   = "▌ Tiles ‹ ASCII ›"
 
-	rowLanguageEnglish = "▸ Language     ‹ English ›"
-	rowLanguageChinese = "▸ 語言         ‹ 繁體中文 ›"
+	rowLanguageEnglish = "▌ Language ‹ English ›"
+	rowLanguageChinese = "▌ 語言 ‹ 繁體中文 ›"
 )
 
 // settingsJSON is the file after a change.
@@ -47,7 +47,7 @@ func checkFile(t *testing.T, path, want string) {
 
 func checkRow(t *testing.T, m Model, want string) {
 	t.Helper()
-	if got := line(t, m, "▸"); got != want {
+	if got := line(t, m, "▌"); got != want {
 		t.Errorf("the selected row is %q, want %q", got, want)
 	}
 }
@@ -194,7 +194,7 @@ func TestContinueInAnotherLanguage(t *testing.T) {
 			}
 
 			m, _ = press(t, newMenuWith(t, store.New(dir)), "down down enter down right esc up up")
-			if got := line(t, m, "▸"); !strings.Contains(got, second.Continue) {
+			if got := line(t, m, "▌"); !strings.Contains(got, second.Continue) {
 				t.Fatalf("%q is selected, want %s", got, second.Continue)
 			}
 			m, _ = press(t, m, "enter")
@@ -227,6 +227,7 @@ func TestAChangeReplacesAFileThatDoesNotCount(t *testing.T) {
 }
 
 func TestFailedWrite(t *testing.T) {
+	needBlocks(t)
 	dir := filepath.Join(t.TempDir(), "mahjong-cli")
 	for name, files := range map[string]store.Store{
 		"no config directory":      {},
@@ -238,9 +239,11 @@ func TestFailedWrite(t *testing.T) {
 				block(t, dir)
 			}
 			m, _ := press(t, before, "right")
-			want := strings.Replace(shown(before), text.English.Chinese, text.English.ASCII, 1) +
-				"\n\n              Not saved. The change is lost when you quit."
-			if got := shown(m); got != want {
+			lines := strings.Split(belowTheName(t, before), "\n")
+			lines[3] = strings.Replace(lines[3], "‹ Chinese ›", "  ‹ ASCII ›", 1)
+			lines[8] = "          Not saved. The change is lost when you quit."
+			want := strings.Join(lines, "\n")
+			if got := belowTheName(t, m); got != want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
 			}
 			if w, h := lipgloss.Size(m.View().Content); w > 64 || h != 24 {
@@ -283,7 +286,7 @@ func TestTheNoteGoesWhenAWriteWorksAgain(t *testing.T) {
 
 func TestEscSelectsSettings(t *testing.T) {
 	m, _ := press(t, newMenu(t), "down enter esc")
-	if got := line(t, m, "▸"); got != "▸ Settings" {
+	if got := line(t, m, "▌"); got != "▌ Settings" {
 		t.Errorf("after esc, %q is selected", got)
 	}
 }

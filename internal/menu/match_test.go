@@ -177,8 +177,8 @@ func TestContinueShowsTheSamePosition(t *testing.T) {
 
 				left, before := m, plain(m)
 				m = stop(t, m, dir)
-				got := line(t, m, "▸")
-				if want := "▸ Continue     East 1, 0 honba, 25000 points"; got != want {
+				got := line(t, m, "▌")
+				if want := "▌ Continue East 1, 0 honba, 25000 points"; got != want {
 					t.Errorf("%q is selected, want %q", got, want)
 				}
 				m, _ = press(t, m, "enter")
@@ -242,7 +242,7 @@ func TestTheNextHandIsSavedAtItsStart(t *testing.T) {
 	for name, m := range map[string]Model{
 		"same program": leave(t, m), "restart": newMenuWith(t, store.New(dir)),
 	} {
-		if got := line(t, m, "▸"); !strings.HasPrefix(got, "▸ Continue     East 2, 0 honba, ") ||
+		if got := line(t, m, "▌"); !strings.HasPrefix(got, "▌ Continue East 2, 0 honba, ") ||
 			points <= 25000 {
 			t.Errorf("%s: %q is selected", name, got)
 		}
@@ -350,11 +350,11 @@ func TestAnUnusableSaveStaysUntilANewMatch(t *testing.T) {
 				t,
 				m,
 				text.English.Continue,
-			), "Continue     cannot be read"; got != want {
+			), "Continue cannot be read"; got != want {
 				t.Errorf("the row is %q, want %q", got, want)
 			}
 			m, _ = press(t, m, "up")
-			if got := line(t, m, "▸"); got != "▸ New game" {
+			if got := line(t, m, "▌"); got != "▌ New game" {
 				t.Errorf("%q is selected", got)
 			}
 
@@ -366,7 +366,7 @@ func TestAnUnusableSaveStaysUntilANewMatch(t *testing.T) {
 			m, _ = press(t, m, "enter down enter")
 			checkMatch(t, m, randomTestSeed, defaultRules)
 			checkSaved(t, m, path)
-			if got := line(t, leave(t, m), "▸"); !strings.HasPrefix(got, "▸ Continue     East 1") {
+			if got := line(t, leave(t, m), "▌"); !strings.HasPrefix(got, "▌ Continue East 1") {
 				t.Errorf("after the match, %q is selected", got)
 			}
 		})
@@ -389,6 +389,7 @@ func unblock(t *testing.T, dir string) {
 }
 
 func TestTheMatchGoesOnWhenItCannotBeSaved(t *testing.T) {
+	needBlocks(t)
 	dir := filepath.Join(t.TempDir(), "mahjong-cli")
 	for name, files := range map[string]store.Store{
 		"no config directory": {}, "no directory at the path": store.New(dir),
@@ -406,17 +407,21 @@ func TestTheMatchGoesOnWhenItCannotBeSaved(t *testing.T) {
 
 			m = leave(t, m)
 			want := `
-                       麻雀  MAHJONG
 
-              ▸ Continue     East 1, 0 honba, 25000 points
-                New game
-                Settings
-                Quit
 
-              ↑/↓ Move   Enter Select   Q Quit
 
-              Not saved. Your progress is lost when you quit.`
-			if got, want := shown(m), strings.TrimPrefix(want, "\n"); got != want {
+       ▌  Continue        East 1, 0 honba, 25000 points
+          New game
+          Settings
+          Quit
+
+        Not saved. Your progress is lost when you quit.
+
+
+
+
+                               ↑↓ Move   Enter Select   Q Quit`
+			if got, want := belowTheName(t, m), want[1:]; got != want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
 			}
 			if w, h := lipgloss.Size(m.View().Content); w > 64 || h != 24 {
@@ -426,7 +431,7 @@ func TestTheMatchGoesOnWhenItCannotBeSaved(t *testing.T) {
 			m, _ = press(t, m, "down enter enter")
 			line(t, m, text.English.Replace)
 			m, _ = press(t, m, "esc esc")
-			if got := line(t, m, "▸"); got != "▸ New game" {
+			if got := line(t, m, "▌"); got != "▌ New game" {
 				t.Errorf("after esc, %q is selected", got)
 			}
 			m, _ = press(t, m, "up enter")
@@ -476,7 +481,7 @@ func TestAFinishedMatchThatCannotBeDeleted(t *testing.T) {
 	m, _ = press(t, m, "t x")
 	m = leave(t, m)
 	line(t, m, text.English.MatchNotSaved)
-	if got := line(t, m, "▸"); got != "▸ New game" {
+	if got := line(t, m, "▌"); got != "▌ New game" {
 		t.Errorf("%q is selected", got)
 	}
 	if err := os.RemoveAll(filepath.Join(path, "child")); err != nil {

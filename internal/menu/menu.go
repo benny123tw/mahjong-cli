@@ -8,7 +8,7 @@
 //   - settings.go — the settings, and the screen that changes them
 //   - replace.go  — the question before a new match replaces the save
 //   - match.go    — the play screen, hosted by the menu, and its save
-//   - page.go     — drawing and moving, shared by the screens with rows
+//   - page.go     — the name of the game and the rows below it, for all screens but a match
 package menu
 
 import (
@@ -32,6 +32,7 @@ type Model struct {
 	screen        screen
 	width, height int
 	colors        colorprofile.Profile // what the terminal can show
+	version       string
 	randomSeed    func() int64
 	files         store.Store
 	settings      Settings
@@ -72,6 +73,12 @@ func New(randomSeed func() int64, files store.Store) Model {
 		saveErr:    new(error),
 	}
 	m.screen = openMainMenu(m)
+	return m
+}
+
+// WithVersion returns the menu with the version of the program in a corner.
+func (m Model) WithVersion(version string) Model {
+	m.version = version
 	return m
 }
 
