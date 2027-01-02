@@ -413,6 +413,100 @@ func TestAClickOnTheTableDoesNotSkipTheResult(t *testing.T) {
 	})
 }
 
+func moveMouse(m Model, to place) Model {
+	m, _ = sendMouse(m, tea.MouseMotionMsg{X: to.col, Y: to.row})
+	return m
+}
+
+// litCells returns the places that the mouse changes.
+func litCells(m Model) map[place]bool {
+	lit := map[place]bool{}
+	without := cells(m.WithMouse(paint.Mouse{}).View().Content)
+	for i, c := range cells(m.View().Content) {
+		if c != without[i] {
+			lit[place{i / m.width, i % m.width}] = true
+		}
+	}
+	return lit
+}
+
+// TestTheMouseLightsUpWhatAClickHits moves over each part of each kind of a screen.
+func TestTheMouseLightsUpWhatAClickHits(t *testing.T) {
+	for name, m := range colorScreens(t) {
+		for _, profile := range profiles {
+			t.Run(name+"/"+profile.String(), func(t *testing.T) {
+				m := withProfile(resize(m, 80, 24), profile)
+				s, seen := m.draw(), map[any]bool{nil: true}
+				for y := range s.height {
+					for x := range s.width {
+						hit := s.TargetAt(x, y)
+						if seen[hit] {
+							continue
+						}
+						seen[hit] = true
+						next := moveMouse(m, place{y, x})
+						lit := litCells(next)
+						for at := range lit {
+							if s.TargetAt(at.col, at.row) != hit {
+								t.Errorf("%v lights up %v", hit, at)
+							}
+						}
+						// The open tab of the guide is gold, and stays like that.
+						if len(lit) == 0 && hit != clickedTab(m.guide.tab) {
+							t.Errorf("%v does not light up", hit)
+						}
+						if plain(next.View().Content) != plain(m.View().Content) ||
+							next.cursor != m.cursor || next.guide != m.guide ||
+							fingerprint(next) != fingerprint(m) {
+							t.Errorf("the mouse on %v does more than that", hit)
+						}
+					}
+				}
+				if len(seen) < 3 {
+					t.Errorf("the screen has only %v", seen)
+				}
+				if lit := litCells(moveMouse(m, place{5, 79})); len(lit) > 0 {
+					t.Errorf("the mouse on nothing lights up %v", lit)
+				}
+			})
+		}
+	}
+}
+
+// TestTheLightStaysBelowTheMouse changes the screen below the mouse.
+func TestTheLightStaysBelowTheMouse(t *testing.T) {
+	m := resize(ownTurn(t, noten+"5z"), 80, 24)
+	at, _ := placeOf(m, clickedTile(3))
+	m = moveMouse(m, at)
+	m = click(m, at)
+	if m.cursor != 3 || !litCells(m)[at] {
+		t.Errorf("the tile %d is raised, and the mouse lights up %v", m.cursor, litCells(m))
+	}
+
+	// The guide is in front of the hand.
+	m.guide.open = true
+	if lit := litCells(m); len(lit) > 0 {
+		t.Errorf("the mouse lights up %v behind the guide", lit)
+	}
+	m.guide.open = false
+	if len(litCells(m)) == 0 {
+		t.Error("the light does not come back with the table")
+	}
+}
+
+func TestAKeyHidesTheLightUntilTheMouseMoves(t *testing.T) {
+	m := resize(ownTurn(t, noten+"5z"), 80, 24)
+	at, _ := placeOf(m, clickedTile(3))
+	m = moveMouse(m, at)
+	m = pressKey(t, m, "left")
+	if lit := litCells(m); len(lit) > 0 {
+		t.Errorf("after a key, the mouse lights up %v", lit)
+	}
+	if m = moveMouse(m, at); len(litCells(m)) == 0 {
+		t.Error("the next movement does not bring the light back")
+	}
+}
+
 func TestOnlyALeftClickCounts(t *testing.T) {
 	m := ownTurn(t, noten+"5z")
 	at, _ := placeOf(m, clickedTile(m.cursor))
@@ -422,7 +516,6 @@ func TestOnlyALeftClickCounts(t *testing.T) {
 	right.Button, middle.Button = tea.MouseRight, tea.MouseMiddle
 	for _, msg := range []tea.MouseMsg{
 		tea.MouseClickMsg(right), tea.MouseClickMsg(middle), tea.MouseReleaseMsg(mouse),
-		tea.MouseMotionMsg(mouse),
 	} {
 		next, cmd := sendMouse(m, msg)
 		if cmd != nil || fingerprint(next) != before || next.View().Content != view {
@@ -456,7 +549,7 @@ func TestTheMouseDoesNothingBehindTheSizeNotice(t *testing.T) {
 
 func TestTheScreenAsksForTheMouse(t *testing.T) {
 	m, _ := newTable(t)
-	if got := m.View().MouseMode; got != tea.MouseModeCellMotion {
+	if got := m.View().MouseMode; got != tea.MouseModeAllMotion {
 		t.Errorf("the mouse mode is %v", got)
 	}
 }

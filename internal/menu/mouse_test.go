@@ -1,6 +1,7 @@
 package menu
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -118,13 +119,98 @@ func TestOnlyTheRowsAndTheKeysAreClickable(t *testing.T) {
 	}
 }
 
+// point moves the mouse to the last text like this on the screen.
+func point(t *testing.T, m Model, text string) Model {
+	t.Helper()
+	return send(t, m, tea.MouseMotionMsg(clickOn(t, m, text)))
+}
+
+// litRows returns the rows of the screen that the mouse changes.
+func litRows(m Model) []string {
+	rows := strings.Split(m.View().Content, "\n")
+	m.mouse = paint.Mouse{}
+	if s, ok := m.screen.(matchScreen); ok {
+		m.screen = matchScreen{s.table.WithMouse(m.mouse)}
+	}
+	var lit []string
+	for y, row := range strings.Split(m.View().Content, "\n") {
+		if rows[y] != row {
+			lit = append(lit, strings.TrimSpace(ansiStyle.ReplaceAllString(row, "")))
+		}
+	}
+	return lit
+}
+
+func TestTheMouseLightsUpARow(t *testing.T) {
+	m := newMenu(t)
+	m.note = "note"
+	for _, tc := range []struct{ text, want string }{
+		{"New game", paint.Mark.Bar + "  New game"},
+		{"Settings", "Settings"},
+		{"Continue", ""}, // grey
+		{"note", ""},
+	} {
+		next := point(t, m, tc.text)
+		if got := strings.Join(litRows(next), "\n"); got != tc.want {
+			t.Errorf("the mouse on %q lights up %q, want %q", tc.text, got, tc.want)
+		}
+		if next.screen != m.screen || next.note != m.note || plain(next) != plain(m) {
+			t.Errorf("the mouse on %q does more than that", tc.text)
+		}
+	}
+	m, _ = press(t, point(t, m, "Settings"), "up")
+	if lit := litRows(m); lit != nil {
+		t.Errorf("after a key, the mouse lights up %q", lit)
+	}
+}
+
+// TestTheMouseDoesNotStopTheSeed moves over the other rows while the player types.
+func TestTheMouseDoesNotStopTheSeed(t *testing.T) {
+	m, _ := click(t, newMenu(t), "New game", "Seed")
+	m = typeText(t, m, "27")
+	m = typeText(t, point(t, point(t, m, "Length"), "Start"), "3")
+	m, _ = click(t, m, "Start")
+	checkMatch(t, m, 273, game.MatchOptions{Akadora: true})
+}
+
+// TestTheMouseStaysWhereItIs goes to a match and back without a movement.
+func TestTheMouseStaysWhereItIs(t *testing.T) {
+	m, _ := click(t, newMenu(t), "New game")
+	m = point(t, m, "Back") // the match has the key to quit there
+	m, _ = click(t, m, "Start")
+	if _, ok := m.screen.(matchScreen); !ok || len(litRows(m)) != 1 {
+		t.Fatalf("%T has the light on %q", m.screen, litRows(m))
+	}
+	m = point(t, m, "Q Quit")
+	m = send(t, m, play.LeaveMsg{})
+	if lit := litRows(m); len(lit) != 1 || !strings.Contains(lit[0], "Q Quit") {
+		t.Errorf("after the match, the light is on %q", lit)
+	}
+}
+
+// TestTheMouseWritesNoFile moves after a write that failed. Each key press tries it again,
+// but a movement is a message for each cell.
+func TestTheMouseWritesNoFile(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mahjong-cli")
+	m := newMenuWith(t, store.New(dir))
+	block(t, dir)
+	m, _ = press(t, m, start273)
+	unblock(t, dir)
+	for range 2 {
+		if m = point(t, m, "Q Quit"); m.SaveError() == nil || exists(dir) {
+			t.Fatal("the movement writes the match")
+		}
+		m.screen = openMainMenu(m)
+	}
+}
+
 func TestOnlyALeftClickCounts(t *testing.T) {
 	m := newMenu(t)
 	at := clickOn(t, m, "New game")
 	right := at
 	right.Button = tea.MouseRight
 	for _, msg := range []tea.Msg{
-		right, tea.MouseReleaseMsg(at), tea.MouseMotionMsg(at),
+		right, tea.MouseReleaseMsg(at),
 		tea.MouseWheelMsg{X: at.X, Y: at.Y, Button: tea.MouseWheelLeft},
 	} {
 		if next := send(t, m, msg); next.screen != m.screen {
@@ -221,7 +307,7 @@ func TestClicksDoNothingBehindTheSizeNotice(t *testing.T) {
 
 func TestEveryScreenAsksForTheMouse(t *testing.T) {
 	for name, m := range everyScreen(t) {
-		if got := m.View().MouseMode; got != tea.MouseModeCellMotion {
+		if got := m.View().MouseMode; got != tea.MouseModeAllMotion {
 			t.Errorf("%s has the mouse mode %v", name, got)
 		}
 	}

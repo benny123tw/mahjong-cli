@@ -34,12 +34,12 @@ func (m *Model) continueMatch() (screen, tea.Cmd) {
 }
 
 // showMatch opens the play screen. Bubble Tea sends the size and the colors of the terminal
-// only when they change, so the table gets the last ones here.
+// only when they change, so the table gets the last ones here. It is the same with the mouse.
 func (m *Model) showMatch(p play.Model, seed int64) (screen, tea.Cmd) {
 	*m.seed = seed
 	s, _ := matchScreen{p}.update(m, tea.ColorProfileMsg{Profile: m.colors})
 	s, _ = s.update(m, tea.WindowSizeMsg{Width: m.width, Height: m.height})
-	return s, p.Init()
+	return matchScreen{s.(matchScreen).table.WithMouse(m.mouse)}, p.Init()
 }
 
 func (s matchScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {

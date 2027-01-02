@@ -40,7 +40,7 @@ func (m Model) View() tea.View {
 	}
 	view := tea.NewView(content)
 	view.AltScreen = true
-	view.MouseMode = tea.MouseModeCellMotion // clicks and the wheel
+	view.MouseMode = tea.MouseModeAllMotion
 	return view
 }
 
@@ -58,6 +58,7 @@ func (m Model) draw() screen {
 	if m.guide.open {
 		s.drawGuide()
 	}
+	s.Hover(m.mouse, s.Palette)
 	return s
 }
 
