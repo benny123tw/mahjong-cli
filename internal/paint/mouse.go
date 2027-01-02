@@ -1,7 +1,6 @@
 package paint
 
 import (
-	"image/color"
 	"strings"
 	"time"
 )
@@ -10,15 +9,22 @@ import (
 // Bubble Tea writes it.
 type Press string
 
-// target is a part of the canvas that a click can hit.
+// target is a part of the canvas that a click can hit, also in the rows above and below it.
 type target struct {
 	x, y, width, height int
+	above, below        int
 	hit                 any
 }
 
 // Target makes a part of the canvas clickable. TargetAt returns hit for it.
 func (c *Canvas) Target(x, y, width, height int, hit any) {
-	c.targets = append(c.targets, target{x, y, width, height, hit})
+	c.TargetAround(x, y, width, height, 0, 0, hit)
+}
+
+// TargetAround is a Target that a click also hits in some rows above and below it. They do
+// not light up under the mouse.
+func (c *Canvas) TargetAround(x, y, width, height, above, below int, hit any) {
+	c.targets = append(c.targets, target{x, y, width, height, above, below, hit})
 }
 
 // ClearTargets makes everything unclickable that is on the canvas now.
@@ -35,7 +41,7 @@ func (c *Canvas) TargetAt(x, y int) any {
 
 func (c *Canvas) targetAt(x, y int) *target {
 	for i, t := range c.targets {
-		if x >= t.x && x < t.x+t.width && y >= t.y && y < t.y+t.height {
+		if x >= t.x && x < t.x+t.width && y >= t.y-t.above && y < t.y+t.height+t.below {
 			return &c.targets[i]
 		}
 	}
@@ -52,8 +58,7 @@ type Mouse struct {
 // MouseAt returns the mouse on a cell.
 func MouseAt(x, y int) Mouse { return Mouse{x, y, true} }
 
-// Hover lights up what a click would hit. Everything has to be on the canvas already. Shapes
-// of half cells stay as they are.
+// Hover lights up what a click would hit. Everything has to be on the canvas already.
 func (c *Canvas) Hover(mouse Mouse, p *Palette) {
 	t := c.targetAt(mouse.x, mouse.y)
 	if t == nil || !mouse.here {
@@ -61,7 +66,7 @@ func (c *Canvas) Hover(mouse Mouse, p *Palette) {
 	}
 	for y := t.y; y < t.y+t.height; y++ {
 		for x := t.x; x < t.x+t.width; x++ {
-			if at := c.at(x, y); at != nil && at.half == [2]color.Color{} {
+			if at := c.at(x, y); at != nil {
 				at.pen = p.hover(at.pen)
 			}
 		}
