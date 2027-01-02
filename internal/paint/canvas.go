@@ -7,6 +7,7 @@
 //   - marks.go    — the characters that are not letters
 //   - pixels.go   — large letters and digits
 //   - controls.go — buttons and key hints
+//   - mouse.go    — what a click hits
 package paint
 
 import (
@@ -37,6 +38,7 @@ type cell struct {
 type Canvas struct {
 	width, height int
 	cells         []cell
+	targets       []target
 }
 
 // New returns an empty canvas on the paper.

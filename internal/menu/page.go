@@ -19,6 +19,7 @@ type row struct {
 	value string
 	off   bool // the cursor skips it
 	wrong bool // the value does not count
+	typed bool // the player types the value
 }
 
 // choice marks a value that ← and → change.
@@ -59,8 +60,8 @@ const (
 	roomyHeight = 32
 )
 
-// draw returns the page as the terminal shows it.
-func (m Model) draw(p page) string {
+// draw draws the page as the terminal shows it.
+func (m Model) draw(p page) *paint.Canvas {
 	colors := paint.For(m.colors)
 	c := paint.New(m.width, m.height, colors.Felt)
 	top := m.height/2 - 8
@@ -74,13 +75,16 @@ func (m Model) draw(p page) string {
 	c.Text(x+labelsAt, heading, p.heading, paint.Pen{Ink: colors.High, Bold: true})
 	for i, r := range p.rows {
 		r.draw(c, x, y+i*pitch, i == p.cursor, colors)
+		if !r.off {
+			c.Target(x, y+i*pitch, listWidth, 1, clickedRow(i))
+		}
 	}
 
 	// The note is below the longest list, so that it has the same place on every page.
 	c.TextCenter(0, m.width, y+4*pitch+1, m.note, paint.Pen{Ink: colors.Loss, Bold: true})
 	left := c.Text(2, m.height-1, m.version, paint.Pen{Ink: colors.Low})
 	c.Hints(left+2, m.width-2, m.height-1, p.keys, colors)
-	return c.String()
+	return c
 }
 
 func (r row) draw(c *paint.Canvas, x, y int, selected bool, colors *paint.Palette) {

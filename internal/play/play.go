@@ -4,6 +4,7 @@
 //   - play.go       — Model, Init, Update, and the keys
 //   - chi_keys.go   — the C key and the menu to choose a chi
 //   - kan_keys.go   — the K key
+//   - mouse.go      — the clicks and the mouse wheel
 //   - save.go       — the saved match and how to restore it
 //   - screen.go     — View, and what all screens share
 //   - layout.go     — where the parts of the table are for each terminal size
@@ -12,7 +13,8 @@
 //   - endpanel.go   — the result of a hand, and the final standings
 //   - yaku_guide.go — the window that explains the yaku
 //
-// The flow is single-threaded bubbletea: every key press routes through Update.
+// The flow is single-threaded bubbletea: every key press and every click routes through
+// Update.
 // The engine in internal/game decides what is legal.
 package play
 
@@ -25,6 +27,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/benny123tw/mahjong-cli/internal/game"
+	"github.com/benny123tw/mahjong-cli/internal/paint"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/hand"
 	"github.com/benny123tw/mahjong-cli/internal/riichi/tile"
 	"github.com/benny123tw/mahjong-cli/internal/text"
@@ -98,6 +101,10 @@ type Model struct {
 
 	// ackText is the feedback on the last key press, shown in the rail.
 	ackText string
+
+	// clicks ignores a click for which the player aimed at the screen before. A click on a
+	// tile always counts.
+	clicks paint.ClickGuard
 
 	// tickChain is the number of the newest chain of bot ticks. Init starts
 	// chain 0.
@@ -181,6 +188,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleBotTick()
 	case tea.KeyPressMsg:
 		return m.handleKeyPress(msg.String())
+	case tea.MouseClickMsg:
+		return m.handleClick(msg.Mouse())
+	case tea.MouseWheelMsg:
+		return m.handleWheel(msg.Button), nil
 	}
 	return m, nil
 }
@@ -247,6 +258,7 @@ func (m Model) maybeAdvanceMatch() Model {
 		return m
 	}
 	m.pendingTransition = &tr
+	m.clicks.Start() // a click on the table must not skip the result
 	return m
 }
 
@@ -312,6 +324,9 @@ func (m Model) handleBotTick() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m = m.moveBot()
+	if !m.isBotTurn() {
+		m.clicks.Start() // the new buttons can be where the player was about to click
+	}
 	return m, m.maybeBotTickCmd()
 }
 

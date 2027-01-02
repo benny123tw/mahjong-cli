@@ -77,11 +77,10 @@ func (s settingsScreen) rows(m Model) []row {
 }
 
 func (s settingsScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
-	press, ok := msg.(tea.KeyPressMsg)
+	key, ok := pressedKey(msg)
 	if !ok {
 		return s, nil
 	}
-	key := press.String()
 	s.cursor = moveCursor(s.rows(*m), s.cursor, key)
 	switch key {
 	case "esc":
@@ -113,9 +112,16 @@ func (s settingsScreen) change(settings Settings) Settings {
 	return settings
 }
 
-func (s settingsScreen) view(m Model) string {
-	return m.draw(page{
+func (s settingsScreen) selectRow(row int) screen {
+	s.cursor = row
+	return s
+}
+
+func (s settingsScreen) page(m Model) page {
+	return page{
 		heading: m.texts().Settings, rows: s.rows(m), cursor: s.cursor,
 		keys: []paint.Key{m.moveKey(), m.changeKey(), m.backKey()},
-	})
+	}
 }
+
+func (s settingsScreen) view(m Model) string { return m.draw(s.page(m)).String() }

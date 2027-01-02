@@ -9,12 +9,14 @@
 //   - replace.go  — the question before a new match replaces the save
 //   - match.go    — the play screen, hosted by the menu, and its save
 //   - page.go     — the name of the game and the rows below it, for all screens but a match
+//   - mouse.go    — the clicks on a page
 package menu
 
 import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 
+	"github.com/benny123tw/mahjong-cli/internal/paint"
 	"github.com/benny123tw/mahjong-cli/internal/play"
 	"github.com/benny123tw/mahjong-cli/internal/store"
 	"github.com/benny123tw/mahjong-cli/internal/text"
@@ -25,6 +27,13 @@ import (
 type screen interface {
 	update(m *Model, msg tea.Msg) (screen, tea.Cmd)
 	view(m Model) string
+}
+
+// pageScreen is a screen that is a page, which is every one but a match.
+type pageScreen interface {
+	screen
+	page(m Model) page
+	selectRow(row int) screen
 }
 
 // Model is the menu program.
@@ -49,6 +58,9 @@ type Model struct {
 	// note is one line for the player, such as a write that failed. The next key
 	// press removes it.
 	note string
+
+	// clicks ignores the second half of a double click.
+	clicks paint.ClickGuard
 
 	// seed and saveErr are pointers, so that the model that the caller keeps knows
 	// them too. Bubble Tea returns no model after a crash.
@@ -109,9 +121,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.note = ""
-	case tea.PasteMsg:
+	case tea.PasteMsg, tea.MouseWheelMsg:
 		if m.hidden() {
 			return m, nil
+		}
+	case tea.MouseClickMsg:
+		if m.hidden() || m.clicks.Active() {
+			return m, nil
+		}
+		if s, ok := m.screen.(pageScreen); ok {
+			return m.click(s, msg.Mouse())
 		}
 	}
 	var cmd tea.Cmd
@@ -130,5 +149,6 @@ func (m Model) View() tea.View {
 	}
 	view := tea.NewView(content)
 	view.AltScreen = true
+	view.MouseMode = tea.MouseModeCellMotion // clicks and the wheel
 	return view
 }

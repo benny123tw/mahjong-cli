@@ -25,8 +25,10 @@ func (c *Canvas) Buttons(x, y int, keys []Key, p *Palette) int {
 			name = Pen{Ink: p.OnGold, Paper: p.Gold, Bold: true}
 			label = Pen{Ink: p.High, Paper: p.RailLight, Bold: true}
 		}
+		left := x
 		x = c.Text(x, y, " "+key.Name+" ", name)
 		x = c.Text(x, y, " "+key.Label+" ", label)
+		c.keyTarget(left, x, y, key)
 	}
 	return x
 }
@@ -44,8 +46,11 @@ func (c *Canvas) Hints(left, right, y int, keys []Key, p *Palette) {
 	}
 	x := right - width
 	for _, key := range keys {
+		left := x
 		x = c.Text(x, y, key.Name, Pen{Ink: p.High, Bold: true}) + 1
-		x = c.Text(x, y, key.Label, Pen{Ink: p.Low}) + hintGap
+		x = c.Text(x, y, key.Label, Pen{Ink: p.Low})
+		c.keyTarget(left, x, y, key)
+		x += hintGap
 	}
 }
 

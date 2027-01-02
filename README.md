@@ -128,6 +128,26 @@ action that you can do now.
 The result of a hand stays on the screen until you press `Enter`. `V`, `Y`, and `Q`
 work there too. All other keys do nothing, so that a key for the table cannot skip it.
 
+### Mouse
+
+You can also click, in the menu and during a match. A click on a button or on a key at
+the bottom of the screen does the same as the key, and a click on a row of the menu
+selects it and presses `Enter`.
+
+To discard a tile, click it, and then click it again. The first click raises the tile,
+and the second one discards it. The drawn tile is raised already, so one click discards
+it.
+
+In the guide to the yaku, click a value or a yaku. The wheel moves through the guide and
+the menu. When new buttons come up, they ignore clicks for a moment, so that a double
+click or a late click does not press a button that you have not seen yet.
+
+While the program runs, the terminal sends it the mouse, so you cannot select text in the
+usual way. Most terminals select text while you hold `Shift`. In iTerm2, hold `Option`,
+and in the Terminal of macOS, hold `Fn`.
+
+### Guide to the yaku
+
 The guide has the value and the rule of every yaku, and an example hand when the
 yaku depends on the tiles. `←` / `→` choose a value, `↑` / `↓` choose a yaku, and `Y`
 or `Esc` closes the guide. Your hand stays on the screen, and the bots wait until you

@@ -394,7 +394,15 @@ func (s screen) drawPlayerHand() {
 		raised = s.m.cursor
 	}
 	form := s.handForm(HumanSeat, s.table)
-	s.drawHand((s.table-form.width)/2, s.handRow, form, tiles, drawn, raised)
+	x := (s.table - form.width) / 2
+	s.drawHand(x, s.handRow, form, tiles, drawn, raised)
+	if raised < 0 {
+		return
+	}
+	for i := range tiles {
+		// With the row of a raised tile and the front edge.
+		s.Target(x+form.tileAt(i, drawn), s.handRow-1, tileWidth, handRows+2, clickedTile(i))
+	}
 }
 
 // handForm is how a hand and its melds share a row of the screen.
@@ -403,6 +411,15 @@ type handForm struct {
 	drawnGap         int // before the last tile of a full hand
 	meldGap, meldsAt int // the column of the melds after the hand
 	lines            [][]game.Meld
+}
+
+// tileAt returns the column of a tile in the hand. The tile apart has a gap before it, and
+// can be -1.
+func (f handForm) tileAt(i, apart int) int {
+	if apart >= 0 && i >= apart {
+		return i*tileWidth + f.drawnGap
+	}
+	return i * tileWidth
 }
 
 // handForm returns the widest form that fits. It has room for the drawn tile also when
@@ -434,10 +451,7 @@ func (s screen) handForm(seat game.Seat, width int) handForm {
 // and the tile raised is one row higher than the others. Both can be -1.
 func (s screen) drawHand(x, y int, form handForm, tiles []tile.Tile, apart, raised int) {
 	for i, t := range tiles {
-		left := x + i*tileWidth
-		if apart >= 0 && i >= apart {
-			left += form.drawnGap
-		}
+		left := x + form.tileAt(i, apart)
 		if i != raised {
 			s.handTile(left, y, t)
 			continue
@@ -599,6 +613,7 @@ func (s screen) drawChiMenu(options [][2]uint8) {
 	held := s.m.Hand()
 	x, y := 1, s.height-1
 	for i, option := range options {
+		left := x
 		x = s.Text(
 			x,
 			y,
@@ -610,6 +625,7 @@ func (s screen) drawChiMenu(options [][2]uint8) {
 			first := slices.IndexFunc(held, func(t tile.Tile) bool { return t.ID == id })
 			x = s.smallTiles(x, y, held[first:first+1])
 		}
+		s.Target(left, y, x-left, 1, paint.Press(strconv.Itoa(i+1)))
 		x += 2
 	}
 	s.Buttons(x, y, []paint.Key{{Name: spaceKey, Label: s.t.KeyBack}}, s.Palette)
