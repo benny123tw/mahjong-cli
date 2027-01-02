@@ -75,6 +75,14 @@ func saveAndRestore(t *testing.T, m Model) (Model, SavedMatch) {
 // takes every pon, chi, and kan.
 func playOn(t *testing.T, m Model, calls bool) Model {
 	t.Helper()
+	return playOnWith(t, m, calls, pressKey)
+}
+
+// playOnWith is playOn with another way to press a key.
+func playOnWith(
+	t *testing.T, m Model, calls bool, press func(*testing.T, Model, string) Model,
+) Model {
+	t.Helper()
 	saved := m.saved
 	if m.isBotTurn() {
 		if m = tick(m); m.isBotTurn() && m.saved != saved {
@@ -83,7 +91,7 @@ func playOn(t *testing.T, m Model, calls bool) Model {
 		return m
 	}
 	if m.pendingTransition != nil {
-		return pressKey(t, m, "enter")
+		return press(t, m, "enter")
 	}
 	keys := []string{"r", " "}
 	if calls {
@@ -106,7 +114,7 @@ func playOn(t *testing.T, m Model, calls bool) Model {
 	}
 	before := fingerprint(m)
 	for _, key := range keys {
-		m = pressKey(t, m, key)
+		m = press(t, m, key)
 		if m.pendingTransition != nil || fingerprint(m) != before {
 			if m.saved.Checksum == saved.Checksum {
 				t.Fatalf("the key %q did not change the checksum of %+v", key, saved)

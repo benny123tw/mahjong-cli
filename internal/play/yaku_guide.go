@@ -145,9 +145,9 @@ func (m Model) handleGuideKey(key string) (tea.Model, tea.Cmd) {
 	case "right", "l":
 		m.guide = m.guide.toTab(m.guide.tab + 1)
 	case "up", "k":
-		m.guide.row = max(0, m.guide.row-1)
+		m.guide = m.guide.toRow(m.guide.row - 1)
 	case "down", "j":
-		m.guide.row = min(len(guideTab(m.guide.tab))-1, m.guide.row+1)
+		m.guide = m.guide.toRow(m.guide.row + 1)
 	}
 	return m, nil
 }
@@ -158,6 +158,12 @@ func (g guide) toTab(tab int) guide {
 		return g
 	}
 	g.tab, g.row = tab, 0
+	return g
+}
+
+// toRow selects a yaku of the tab, or the nearest one.
+func (g guide) toRow(row int) guide {
+	g.row = max(0, min(row, len(guideTab(g.tab))-1))
 	return g
 }
 
@@ -197,6 +203,7 @@ func (s screen) drawGuide() {
 		form := s.handForm(HumanSeat, s.table)
 		s.drawHand((s.table-form.width)/2, s.handRow, form, tiles, last, last)
 	}
+	s.ClearTargets() // the window is in front of everything so far
 	s.rail(s.table)
 	s.keys(s.table, nil, []paint.Key{
 		{Name: paint.Mark.UpDown, Label: s.t.KeySelect},
@@ -225,6 +232,7 @@ func (s screen) drawGuideWindow(x, y, width, height int) {
 	first := max(0, min(s.m.guide.row-rows/2, len(entries)-rows))
 	for i := first; i < min(len(entries), first+rows); i++ {
 		row, name := y+2+i-first, s.t.YakuName(entries[i].name)
+		s.Target(x+2, row, names+4, 1, clickedYaku(i))
 		if i != s.m.guide.row {
 			s.Text(x+4, row, name, pen(s.Mid))
 			continue
@@ -246,7 +254,9 @@ func (s screen) drawGuideTabs(x, y, right, entries int) {
 		if i == s.m.guide.tab {
 			p = paint.Pen{Ink: s.OnGold, Paper: s.Gold, Bold: true}
 		}
-		x = s.Text(x, y, " "+tab+" ", p) + 1
+		end := s.Text(x, y, " "+tab+" ", p)
+		s.Target(x, y, end-x, 1, clickedTab(i))
+		x = end + 1
 	}
 	s.TextRight(right, y, fmt.Sprintf("%d / %d", s.m.guide.row+1, entries), pen(s.Low))
 }

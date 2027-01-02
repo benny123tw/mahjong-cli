@@ -40,6 +40,7 @@ func (m Model) View() tea.View {
 	}
 	view := tea.NewView(content)
 	view.AltScreen = true
+	view.MouseMode = tea.MouseModeCellMotion // clicks and the wheel
 	return view
 }
 

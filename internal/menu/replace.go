@@ -24,11 +24,10 @@ func (s replaceSave) rows(t *text.Texts) []row {
 }
 
 func (s replaceSave) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
-	press, ok := msg.(tea.KeyPressMsg)
+	key, ok := pressedKey(msg)
 	if !ok {
 		return s, nil
 	}
-	key := press.String()
 	s.cursor = moveCursor(s.rows(m.texts()), s.cursor, key)
 	switch {
 	case key == "enter" && s.cursor == replaceYes:
@@ -39,9 +38,16 @@ func (s replaceSave) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	return s, nil
 }
 
-func (s replaceSave) view(m Model) string {
-	return m.draw(page{
+func (s replaceSave) selectRow(row int) screen {
+	s.cursor = row
+	return s
+}
+
+func (s replaceSave) page(m Model) page {
+	return page{
 		heading: m.texts().Replace, rows: s.rows(m.texts()), cursor: s.cursor,
 		keys: []paint.Key{m.moveKey(), m.confirmKey(), m.backKey()},
-	})
+	}
 }
+
+func (s replaceSave) view(m Model) string { return m.draw(s.page(m)).String() }

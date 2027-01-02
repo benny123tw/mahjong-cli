@@ -47,6 +47,7 @@ func (s matchScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 		if m.SaveError() != nil {
 			m.note = m.texts().MatchNotSaved
 		}
+		m.clicks.Start() // both screens have the button to quit in the same place
 		return openMainMenu(*m), nil
 	}
 	table, cmd := s.table.Update(msg)

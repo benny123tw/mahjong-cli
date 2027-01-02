@@ -47,11 +47,10 @@ func (s mainMenu) rows(m Model) []row {
 }
 
 func (s mainMenu) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
-	press, ok := msg.(tea.KeyPressMsg)
+	key, ok := pressedKey(msg)
 	if !ok {
 		return s, nil
 	}
-	key := press.String()
 	s.cursor = moveCursor(s.rows(*m), s.cursor, key)
 	switch key {
 	case "q":
@@ -71,11 +70,18 @@ func (s mainMenu) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	return s, nil
 }
 
-func (s mainMenu) view(m Model) string {
-	return m.draw(page{
+func (s mainMenu) selectRow(row int) screen {
+	s.cursor = row
+	return s
+}
+
+func (s mainMenu) page(m Model) page {
+	return page{
 		rows: s.rows(m), cursor: s.cursor,
 		keys: []paint.Key{
 			m.moveKey(), m.confirmKey(), {Name: "Q", Label: m.texts().KeyQuit},
 		},
-	})
+	}
 }
+
+func (s mainMenu) view(m Model) string { return m.draw(s.page(m)).String() }

@@ -26,7 +26,7 @@ Four of them are easy to break by accident:
 - Only `internal/game/legality.go` answers whether a seat may win, call, or declare a kan. It uses the tile checks in `call.go` ([0007](docs/adr/0007-the-engine-owns-legality.md)).
 - Every text on a screen is a field of `text.Texts`, in every language, except the name of the game on the menu ([0014](docs/adr/0014-screens-have-languages.md)). Measure it with `lipgloss.Width`, not with `len`.
 
-To draw on a screen, use the canvas and the palette of `internal/paint` ([0015](docs/adr/0015-screens-are-painted-on-a-canvas.md)). Gold and red have a meaning, and nothing may depend on a color alone.
+To draw on a screen, use the canvas and the palette of `internal/paint` ([0015](docs/adr/0015-screens-are-painted-on-a-canvas.md)). Gold and red have a meaning, and nothing may depend on a color alone. A part that a click can hit says so with `Canvas.Target`, where it is drawn ([0016](docs/adr/0016-a-click-hits-what-is-drawn.md)).
 
 ## Commits
 

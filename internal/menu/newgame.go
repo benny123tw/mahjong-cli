@@ -49,40 +49,41 @@ func (s newGame) rows(t *text.Texts) []row {
 	}
 	return []row{
 		newGameStart:    {label: t.Start},
-		newGameSeed:     {label: t.Seed, value: seed, wrong: err != nil},
+		newGameSeed:     {label: t.Seed, value: seed, wrong: err != nil, typed: true},
 		newGameLength:   {label: t.Length, value: choice(length)},
 		newGameRedFives: {label: t.RedFives, value: choice(redFives)},
 	}
 }
 
 func (s newGame) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.PasteMsg:
-		s = s.typeSeed(strings.TrimSpace(msg.Content))
-	case tea.KeyPressMsg:
-		key := msg.String()
-		s.cursor = moveCursor(s.rows(m.texts()), s.cursor, key)
-		switch key {
-		case "esc":
-			return mainMenu{cursor: mainNewGame}, nil
-		case "enter":
-			switch s.cursor {
-			case newGameStart:
-				return s.start(m)
-			case newGameSeed:
-				s.cursor = newGameStart
-			default:
-				s = s.change()
-			}
-		case "left", "h", "right", "l":
-			s = s.change()
-		case "backspace":
-			if s.cursor == newGameSeed && s.seed != "" {
-				s.seed = s.seed[:len(s.seed)-1]
-			}
+	if paste, ok := msg.(tea.PasteMsg); ok {
+		return s.typeSeed(strings.TrimSpace(paste.Content)), nil
+	}
+	key, ok := pressedKey(msg)
+	if !ok {
+		return s, nil
+	}
+	s.cursor = moveCursor(s.rows(m.texts()), s.cursor, key)
+	switch key {
+	case "esc":
+		return mainMenu{cursor: mainNewGame}, nil
+	case "enter":
+		switch s.cursor {
+		case newGameStart:
+			return s.start(m)
+		case newGameSeed:
+			s.cursor = newGameStart
 		default:
-			s = s.typeSeed(key)
+			s = s.change()
 		}
+	case "left", "h", "right", "l":
+		s = s.change()
+	case "backspace":
+		if s.cursor == newGameSeed && s.seed != "" {
+			s.seed = s.seed[:len(s.seed)-1]
+		}
+	default:
+		s = s.typeSeed(key)
 	}
 	return s, nil
 }
@@ -134,7 +135,12 @@ func (s newGame) start(m *Model) (screen, tea.Cmd) {
 	return m.startMatch(seed, s.rules)
 }
 
-func (s newGame) view(m Model) string {
+func (s newGame) selectRow(row int) screen {
+	s.cursor = row
+	return s
+}
+
+func (s newGame) page(m Model) page {
 	t := m.texts()
 	keys := []paint.Key{m.moveKey()}
 	switch s.cursor {
@@ -145,5 +151,7 @@ func (s newGame) view(m Model) string {
 		keys = append(keys, m.changeKey())
 	}
 	keys = append(keys, m.confirmKey(), m.backKey())
-	return m.draw(page{heading: t.NewGame, rows: s.rows(t), cursor: s.cursor, keys: keys})
+	return page{heading: t.NewGame, rows: s.rows(t), cursor: s.cursor, keys: keys}
 }
+
+func (s newGame) view(m Model) string { return m.draw(s.page(m)).String() }
