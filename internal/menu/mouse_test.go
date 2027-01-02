@@ -1,6 +1,7 @@
 package menu
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -18,9 +19,8 @@ import (
 // clickOn returns a click on the last text like this on the screen.
 func clickOn(t *testing.T, m Model, text string) tea.MouseClickMsg {
 	t.Helper()
-	rows := strings.Split(plain(m), "\n")
-	for y := len(rows) - 1; y >= 0; y-- {
-		if left, _, ok := strings.Cut(rows[y], text); ok {
+	for y, row := range slices.Backward(strings.Split(plain(m), "\n")) {
+		if left, _, ok := strings.Cut(row, text); ok {
 			return tea.MouseClickMsg{X: lipgloss.Width(left), Y: y, Button: tea.MouseLeft}
 		}
 	}
