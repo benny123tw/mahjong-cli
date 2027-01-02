@@ -62,7 +62,7 @@ type Model struct {
 	// clicks ignores the second half of a double click.
 	clicks paint.ClickGuard
 
-	// mouse is where the mouse is, until the next key press.
+	// mouse is where the mouse is, until the next key press. A match shows it too.
 	mouse paint.Mouse
 
 	// seed and saveErr are pointers, so that the model that the caller keeps knows
@@ -111,7 +111,9 @@ func (m Model) Init() tea.Cmd { return nil }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if msg, ok := msg.(tea.MouseMotionMsg); ok {
-		return m.moveMouse(msg)
+		// Not another try to save, because the terminal sends this for each cell on the way.
+		m.mouse = paint.MouseAt(msg.X, msg.Y)
+		return m, nil
 	}
 	m.saveMatch(m.saved) // tries again after a write that failed
 	switch msg := msg.(type) {

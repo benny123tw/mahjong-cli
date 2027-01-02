@@ -34,12 +34,12 @@ func (m *Model) continueMatch() (screen, tea.Cmd) {
 }
 
 // showMatch opens the play screen. Bubble Tea sends the size and the colors of the terminal
-// only when they change, so the table gets the last ones here. It is the same with the mouse.
+// only when they change, so the table gets the last ones here.
 func (m *Model) showMatch(p play.Model, seed int64) (screen, tea.Cmd) {
 	*m.seed = seed
 	s, _ := matchScreen{p}.update(m, tea.ColorProfileMsg{Profile: m.colors})
 	s, _ = s.update(m, tea.WindowSizeMsg{Width: m.width, Height: m.height})
-	return matchScreen{s.(matchScreen).table.WithMouse(m.mouse)}, p.Init()
+	return s, p.Init()
 }
 
 func (s matchScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
@@ -57,7 +57,8 @@ func (s matchScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	return s, cmd
 }
 
-func (s matchScreen) view(Model) string { return s.table.View().Content }
+// view draws the table with the mouse of the menu, which knows where it is on every screen.
+func (s matchScreen) view(m Model) string { return s.table.WithMouse(m.mouse).View().Content }
 
 // loadMatch reads the saved match. It is the zero value when there is no file,
 // and also after an error.

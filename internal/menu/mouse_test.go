@@ -129,9 +129,6 @@ func point(t *testing.T, m Model, text string) Model {
 func litRows(m Model) []string {
 	rows := strings.Split(m.View().Content, "\n")
 	m.mouse = paint.Mouse{}
-	if s, ok := m.screen.(matchScreen); ok {
-		m.screen = matchScreen{s.table.WithMouse(m.mouse)}
-	}
 	var lit []string
 	for y, row := range strings.Split(m.View().Content, "\n") {
 		if rows[y] != row {
@@ -185,6 +182,24 @@ func TestTheMouseStaysWhereItIs(t *testing.T) {
 	m = send(t, m, play.LeaveMsg{})
 	if lit := litRows(m); len(lit) != 1 || !strings.Contains(lit[0], "Q Quit") {
 		t.Errorf("after the match, the light is on %q", lit)
+	}
+}
+
+// TestAKeyBehindTheSizeNoticeHidesTheLight makes the terminal too small and large again.
+func TestAKeyBehindTheSizeNoticeHidesTheLight(t *testing.T) {
+	for name, m := range map[string]Model{
+		"menu":  newMenu(t),
+		"match": func() Model { m, _ := press(t, newMenu(t), "enter enter"); return m }(),
+	} {
+		m = point(t, m, "Q Quit")
+		for _, key := range []string{"", "left"} {
+			m = send(t, m, tea.WindowSizeMsg{Width: 64, Height: 23})
+			m, _ = press(t, m, key)
+			m = send(t, m, tea.WindowSizeMsg{Width: 64, Height: 24})
+			if lit := litRows(m); (lit != nil) != (key == "") {
+				t.Errorf("%s: after the key %q, the light is on %q", name, key, lit)
+			}
+		}
 	}
 }
 

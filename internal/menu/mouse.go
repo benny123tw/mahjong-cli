@@ -9,16 +9,6 @@ import (
 // clickedRow is a click on a row of a page.
 type clickedRow int
 
-// moveMouse keeps where the mouse is. Nothing else happens, such as another try to write the
-// saved match, because the terminal sends a message for each cell on the way.
-func (m Model) moveMouse(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
-	m.mouse = paint.MouseAt(msg.X, msg.Y)
-	if s, ok := m.screen.(matchScreen); ok {
-		m.screen = matchScreen{s.table.WithMouse(m.mouse)}
-	}
-	return m, nil
-}
-
 // click does what the part of the page under the mouse stands for. A button is the same as
 // its key. A click on a row selects it and presses Enter, but a value that the player types
 // is only selected.
