@@ -57,7 +57,8 @@ func (s matchScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	return s, cmd
 }
 
-func (s matchScreen) view(Model) string { return s.table.View().Content }
+// view draws the table with the mouse of the menu, which knows where it is on every screen.
+func (s matchScreen) view(m Model) string { return s.table.WithMouse(m.mouse).View().Content }
 
 // loadMatch reads the saved match. It is the zero value when there is no file,
 // and also after an error.

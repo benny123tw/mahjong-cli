@@ -62,6 +62,9 @@ type Model struct {
 	// clicks ignores the second half of a double click.
 	clicks paint.ClickGuard
 
+	// mouse is where the mouse is, until the next key press. A match shows it too.
+	mouse paint.Mouse
+
 	// seed and saveErr are pointers, so that the model that the caller keeps knows
 	// them too. Bubble Tea returns no model after a crash.
 	seed    *int64
@@ -107,6 +110,11 @@ func (m Model) texts() *text.Texts { return m.settings.Texts() }
 func (m Model) Init() tea.Cmd { return nil }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if msg, ok := msg.(tea.MouseMotionMsg); ok {
+		// Not another try to save, because the terminal sends this for each cell on the way.
+		m.mouse = paint.MouseAt(msg.X, msg.Y)
+		return m, nil
+	}
 	m.saveMatch(m.saved) // tries again after a write that failed
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -117,6 +125,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
+		m.mouse = paint.Mouse{}
 		if m.hidden() {
 			return m, nil
 		}
@@ -149,6 +158,6 @@ func (m Model) View() tea.View {
 	}
 	view := tea.NewView(content)
 	view.AltScreen = true
-	view.MouseMode = tea.MouseModeCellMotion // clicks and the wheel
+	view.MouseMode = tea.MouseModeAllMotion
 	return view
 }

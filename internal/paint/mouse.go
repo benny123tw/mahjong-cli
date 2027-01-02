@@ -1,6 +1,7 @@
 package paint
 
 import (
+	"image/color"
 	"strings"
 	"time"
 )
@@ -26,12 +27,45 @@ func (c *Canvas) ClearTargets() { c.targets = nil }
 // TargetAt returns what a click on a cell hits, or nil when nothing is there. Targets must
 // not overlap.
 func (c *Canvas) TargetAt(x, y int) any {
-	for _, t := range c.targets {
+	if t := c.targetAt(x, y); t != nil {
+		return t.hit
+	}
+	return nil
+}
+
+func (c *Canvas) targetAt(x, y int) *target {
+	for i, t := range c.targets {
 		if x >= t.x && x < t.x+t.width && y >= t.y && y < t.y+t.height {
-			return t.hit
+			return &c.targets[i]
 		}
 	}
 	return nil
+}
+
+// Mouse is the cell that the mouse is on. The zero value is nowhere, because the terminal
+// does not say where the mouse is before it moves.
+type Mouse struct {
+	x, y int
+	here bool
+}
+
+// MouseAt returns the mouse on a cell.
+func MouseAt(x, y int) Mouse { return Mouse{x, y, true} }
+
+// Hover lights up what a click would hit. Everything has to be on the canvas already. Shapes
+// of half cells stay as they are.
+func (c *Canvas) Hover(mouse Mouse, p *Palette) {
+	t := c.targetAt(mouse.x, mouse.y)
+	if t == nil || !mouse.here {
+		return
+	}
+	for y := t.y; y < t.y+t.height; y++ {
+		for x := t.x; x < t.x+t.width; x++ {
+			if at := c.at(x, y); at != nil && at.half == [2]color.Color{} {
+				at.pen = p.hover(at.pen)
+			}
+		}
+	}
 }
 
 // press returns what a click on the key does, or "" when the name stands for more than one

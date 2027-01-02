@@ -132,7 +132,8 @@ work there too. All other keys do nothing, so that a key for the table cannot sk
 
 You can also click, in the menu and during a match. A click on a button or on a key at
 the bottom of the screen does the same as the key, and a click on a row of the menu
-selects it and presses `Enter`.
+selects it and presses `Enter`. What a click would hit lights up under the mouse. The
+light goes away when you press a key, and comes back when you move the mouse.
 
 To discard a tile, click it, and then click it again. The first click raises the tile,
 and the second one discards it. The drawn tile is raised already, so one click discards

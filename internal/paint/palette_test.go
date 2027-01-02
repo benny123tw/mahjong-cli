@@ -45,6 +45,7 @@ func TestColorsOfAPaletteNeedNoConversion(t *testing.T) {
 			p.Felt, p.FeltLight, p.FeltDark, p.Rail, p.RailLight, p.Screen, p.High, p.Mid, p.Low,
 			p.Ivory, p.IvoryAlt, p.Edge, p.Black, p.Red, p.Blue, p.Green, p.Back, p.BackAlt,
 			p.BackDark, p.Gold, p.OnGold, p.Alert, p.OnAlert, p.Loss, p.dim(Pen{Ink: p.Gold}).Ink,
+			p.Hovered, p.OnHovered, p.IvoryHovered,
 		} {
 			if got := profile.Convert(c); got != c {
 				t.Errorf("%s: %v becomes %v", name, c, got)
@@ -83,6 +84,11 @@ func TestTextsAreEasyToRead(t *testing.T) {
 			{"red on ivory", p.Red, p.Ivory, textContrast},
 			{"blue on ivory", p.Blue, p.Ivory, textContrast},
 			{"green on ivory", p.Green, p.Ivory, signContrast},
+			{"on a hovered part", p.OnHovered, p.Hovered, textContrast},
+			{"black on a hovered tile", p.Black, p.IvoryHovered, textContrast},
+			{"red on a hovered tile", p.Red, p.IvoryHovered, textContrast},
+			{"blue on a hovered tile", p.Blue, p.IvoryHovered, textContrast},
+			{"green on a hovered tile", p.Green, p.IvoryHovered, signContrast},
 		} {
 			if got := contrast(pair.ink, pair.paper); got < pair.want {
 				t.Errorf(
@@ -128,6 +134,8 @@ func TestNoColorsWithoutColors(t *testing.T) {
 	c.Half(3, 0, p.Back)
 	c.Pixels(4, 0, "1", p.Gold)
 	c.Dim(0, 0, 2, 1, p)
+	c.Target(2, 0, 1, 1, "c")
+	c.Hover(MouseAt(2, 0), p)
 	if got := regexp.MustCompile(`\x1b\[[0-9;]*[34]8;`).FindString(c.String()); got != "" {
 		t.Errorf("the canvas has the color %q", got)
 	}

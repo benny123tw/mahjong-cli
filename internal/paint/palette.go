@@ -37,6 +37,10 @@ type Palette struct {
 	// the table, where Alert is too dark.
 	Gold, OnGold, Alert, OnAlert, Loss color.Color
 
+	// Hovered is the surface of what the mouse is on, and IvoryHovered is the front of a tile
+	// there.
+	Hovered, OnHovered, IvoryHovered color.Color
+
 	dim func(Pen) Pen
 }
 
@@ -84,6 +88,10 @@ var fullColor = Palette{
 	OnAlert: lipgloss.Color("#fff3ea"),
 	Loss:    lipgloss.Color("#ff9a80"),
 
+	Hovered:      lipgloss.Color("#2f7564"),
+	OnHovered:    lipgloss.Color("#f2efe2"),
+	IvoryHovered: lipgloss.Color("#ffe08a"),
+
 	dim: func(p Pen) Pen {
 		p.Ink, p.Paper = shade(p.Ink), shade(p.Paper)
 		return p
@@ -120,6 +128,10 @@ var colors256 = Palette{
 	Alert:   lipgloss.Color("203"),
 	OnAlert: lipgloss.Color("234"),
 	Loss:    lipgloss.Color("216"),
+
+	Hovered:      lipgloss.Color("29"),
+	OnHovered:    lipgloss.Color("231"),
+	IvoryHovered: lipgloss.Color("228"),
 
 	dim: func(p Pen) Pen {
 		p.Ink, p.Paper = convert(shade(p.Ink)), convert(shade(p.Paper))
@@ -159,6 +171,10 @@ var colors16 = Palette{
 	OnAlert: lipgloss.BrightWhite,
 	Loss:    lipgloss.BrightRed,
 
+	Hovered:      lipgloss.White,
+	OnHovered:    lipgloss.Black,
+	IvoryHovered: lipgloss.BrightYellow,
+
 	dim: func(p Pen) Pen { return Pen{Ink: lipgloss.BrightBlack, Paper: lipgloss.Black} },
 }
 
@@ -167,10 +183,29 @@ var plain = Palette{
 	Back:  Inverse,
 	Gold:  Inverse,
 	Alert: Inverse,
+
+	Hovered:      Inverse,
+	IvoryHovered: Inverse,
+
 	dim: func(p Pen) Pen {
 		p.Faint = true
 		return p
 	},
+}
+
+// hover returns the pen of a cell that the mouse is on. Gold stays gold.
+func (p *Palette) hover(pen Pen) Pen {
+	switch pen.Paper {
+	case p.Gold:
+	case p.Ivory:
+		pen.Paper = p.IvoryHovered
+	default:
+		pen.Paper = p.Hovered
+		if pen.Ink != p.Gold {
+			pen.Ink = p.OnHovered
+		}
+	}
+	return pen
 }
 
 // shade returns the color behind a window.

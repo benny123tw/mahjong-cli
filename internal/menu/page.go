@@ -84,6 +84,7 @@ func (m Model) draw(p page) *paint.Canvas {
 	c.TextCenter(0, m.width, y+4*pitch+1, m.note, paint.Pen{Ink: colors.Loss, Bold: true})
 	left := c.Text(2, m.height-1, m.version, paint.Pen{Ink: colors.Low})
 	c.Hints(left+2, m.width-2, m.height-1, p.keys, colors)
+	c.Hover(m.mouse, colors)
 	return c
 }
 

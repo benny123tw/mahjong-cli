@@ -106,6 +106,9 @@ type Model struct {
 	// tile always counts.
 	clicks paint.ClickGuard
 
+	// mouse is where the mouse is, until the next key press.
+	mouse paint.Mouse
+
 	// tickChain is the number of the newest chain of bot ticks. Init starts
 	// chain 0.
 	tickChain int
@@ -134,6 +137,12 @@ func NewWithMatch(renderer Renderer, m *game.Match) Model {
 // WithLanguage returns the model with its texts in the language.
 func (m Model) WithLanguage(language *text.Texts) Model {
 	m.language = language
+	return m
+}
+
+// WithMouse returns the model with the mouse on a cell.
+func (m Model) WithMouse(mouse paint.Mouse) Model {
+	m.mouse = mouse
 	return m
 }
 
@@ -187,7 +196,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m.handleBotTick()
 	case tea.KeyPressMsg:
+		m.mouse = paint.Mouse{}
 		return m.handleKeyPress(msg.String())
+	case tea.MouseMotionMsg:
+		return m.WithMouse(paint.MouseAt(msg.X, msg.Y)), nil
 	case tea.MouseClickMsg:
 		return m.handleClick(msg.Mouse())
 	case tea.MouseWheelMsg:

@@ -7,7 +7,7 @@
 //   - marks.go    — the characters that are not letters
 //   - pixels.go   — large letters and digits
 //   - controls.go — buttons and key hints
-//   - mouse.go    — what a click hits
+//   - mouse.go    — what a click hits, and what lights up under the mouse
 package paint
 
 import (
