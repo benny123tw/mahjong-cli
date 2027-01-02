@@ -400,8 +400,15 @@ func (s screen) drawPlayerHand() {
 		return
 	}
 	for i := range tiles {
-		// With the row of a raised tile and the front edge.
-		s.Target(x+form.tileAt(i, drawn), s.handRow-1, tileWidth, handRows+2, clickedTile(i))
+		// A click also counts where the tile rises, and on its front edge.
+		above := 1
+		if i == raised {
+			above = 0
+		}
+		s.TargetAround(
+			x+form.tileAt(i, drawn), s.handRow-1+above, tileWidth, handRows,
+			above, 2-above, clickedTile(i),
+		)
 	}
 }
 

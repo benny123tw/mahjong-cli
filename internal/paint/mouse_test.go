@@ -10,7 +10,8 @@ func TestTargets(t *testing.T) {
 	c := New(10, 4, nil)
 	c.Target(2, 1, 3, 2, "a")
 	c.Target(5, 1, 1, 1, "b")
-	for y, want := range []string{"..........", "..aaab....", "..aaa.....", ".........."} {
+	c.TargetAround(7, 1, 2, 1, 1, 2, "c")
+	for y, want := range []string{".......cc.", "..aaab.cc.", "..aaa..cc.", ".......cc."} {
 		got := []byte("..........")
 		for x := range got {
 			if name, ok := c.TargetAt(x, y).(string); ok {
@@ -85,8 +86,7 @@ func TestHover(t *testing.T) {
 				c.Target(1, 1, 5, 1, "text")
 				c.Fill(7, 1, 2, 1, p.Ivory)
 				c.Text(7, 1, "1", Pen{Ink: p.Red})
-				c.Half(7, 4, p.Gold)
-				c.Target(7, 0, 2, 3, "tile")
+				c.TargetAround(7, 1, 2, 1, 1, 1, "tile")
 				return c
 			}
 			before := draw()
@@ -97,8 +97,7 @@ func TestHover(t *testing.T) {
 					hit := c.TargetAt(x, y)
 					for i, now := range c.cells {
 						old := before.cells[i]
-						shape := old.half[0] != nil
-						lit := hit != nil && c.TargetAt(i%12, i/12) == hit && !shape
+						lit := hit != nil && c.TargetAt(i%12, i/12) == hit && i/12 == 1
 						if changed := now != old; changed != lit {
 							t.Fatalf("the mouse on %d, %d lights up %d, %d = %v, want %v",
 								x, y, i%12, i/12, changed, lit)

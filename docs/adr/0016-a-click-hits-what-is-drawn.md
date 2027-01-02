@@ -13,7 +13,7 @@ A click is also easier to do by mistake than a key press. Two screens often have
 ## Decision
 
 - **The code that draws a part also says what a click on it hits**, with `Canvas.Target`. A click draws the screen again and asks the canvas what is there. So there is no second list of places that could differ from the screen.
-- **What a click would hit lights up under the mouse.** `Canvas.Hover` asks the same targets, after everything is drawn. So a part that lights up is always one that a click hits, and a new button does both. A tile becomes yellow, and everything else gets a lighter surface, except that gold stays gold. Without colours, the part is inverse.
+- **What a click would hit lights up under the mouse.** `Canvas.Hover` asks the same targets, after everything is drawn. So a part that lights up is always one that a click hits, and a new button does both. A tile becomes yellow, but not the rows above and below it, where a click also counts. Everything else gets a lighter surface, except that gold stays gold. Without colours, the part is inverse.
 - **The mouse selects nothing when it only moves.** The light is not the selection: `Enter` and `D` still act on what the arrow keys or a click selected. A key press takes the light away until the mouse moves again, so that there are not two marks for a player who uses the keys.
 - **A button is its key.** A click on a button goes through the same code as the key that the button names. The mouse adds no decision that the keys do not have, and the rules for the keys hold for the mouse.
 - **A discard takes two clicks.** The first one selects a tile, which rises, and the second one discards it. The drawn tile is selected already.

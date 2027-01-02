@@ -1,6 +1,7 @@
 package play
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -469,6 +470,38 @@ func TestTheMouseLightsUpWhatAClickHits(t *testing.T) {
 					t.Errorf("the mouse on nothing lights up %v", lit)
 				}
 			})
+		}
+	}
+}
+
+// TestOnlyTheTileLightsUp checks the rows, because a click also counts above and below a
+// tile. It points at every place where a click hits the tile.
+func TestOnlyTheTileLightsUp(t *testing.T) {
+	m := resize(ownTurn(t, noten+"5z"), 80, 24)
+	for _, tile := range []int{3, m.cursor} {
+		for _, profile := range profiles {
+			m := withProfile(m, profile)
+			s := m.draw()
+			at, _ := placeOf(m, clickedTile(tile))
+			top := s.handRow
+			if tile == m.cursor {
+				top-- // it is raised
+			}
+			want, shown := map[place]bool{}, cells(m.View().Content)
+			for row := top; row < top+handRows; row++ {
+				for col := at.col; col < at.col+tileWidth; col++ {
+					if shown[row*m.width+col].text != "" { // the second column of a character
+						want[place{row, col}] = true
+					}
+				}
+			}
+			for row := range handRows + 2 {
+				got := litCells(moveMouse(m, place{s.handRow - 1 + row, at.col}))
+				if !maps.Equal(got, want) {
+					t.Errorf("%v, tile %d, row %d: the mouse lights up %v, want %v",
+						profile, tile, row, got, want)
+				}
+			}
 		}
 	}
 }
