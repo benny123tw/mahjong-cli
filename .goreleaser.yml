@@ -31,19 +31,12 @@ builds:
       - -X main.version={{.Version}}
       - -X main.commit={{.ShortCommit}}
       - -X main.date={{.Date}}
-    binary: >-
-      mahjong-
-      {{- if .IsSnapshot }}{{ .Branch }}-
-      {{- else }}{{- .Version }}-{{ end }}
-      {{- .Os }}-
-      {{- if eq .Arch "amd64" }}amd64
-      {{- else if eq .Arch "amd64_v1" }}amd64
-      {{- else }}{{ .Arch }}{{ end }}
-    no_unique_dist_dir: true
+    binary: mahjong # the name of the command that the Homebrew cask installs
 
 archives:
   - formats: ["binary"]
-    name_template: "{{ .Binary }}"
+    # install.sh looks for these names.
+    name_template: "mahjong-{{ .Version }}-{{ .Os }}-{{ .Arch }}"
     allow_different_binary_count: true
 
 checksum:
@@ -76,6 +69,29 @@ changelog:
       order: 5
     - title: Others
       order: 999
+
+homebrew_casks:
+  - name: mahjong
+    repository:
+      owner: benny123tw
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: https://github.com/benny123tw/mahjong-cli
+    description: Riichi mahjong game and hand calculator for the terminal
+    commit_msg_template: "build(cask): update mahjong to {{ .Version }}"
+    skip_upload: auto # only stable releases
+    zap: # the settings and the saved match
+      trash:
+        - "~/.config/mahjong-cli"
+        - "~/Library/Application Support/mahjong-cli"
+    hooks:
+      post:
+        # The binaries are not notarized, so macOS refuses to run them while they are in
+        # quarantine.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}"]
+          end
 
 release:
   github:

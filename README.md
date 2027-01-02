@@ -9,7 +9,13 @@ reports shanten/machi or full yaku/fu/score breakdowns.
 
 ## Install
 
-Pre-built binary (recommended):
+Homebrew (macOS and Linux):
+
+```sh
+brew install --cask benny123tw/tap/mahjong
+```
+
+Pre-built binary:
 
 ```sh
 curl -sSfL https://raw.githubusercontent.com/benny123tw/mahjong-cli/main/install.sh \
